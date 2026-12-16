@@ -1,0 +1,16 @@
+{
+  "enabled": false,
+  "endpoint": "",
+  "model": "",
+  "api_key": "",
+  "timeout_seconds": 15,
+  "routes": {
+    "dialogue": "",
+    "emotion": "",
+    "translation": "",
+    "vision": "",
+    "image": "",
+    "asr": "",
+    "tts": ""
+  }
+}

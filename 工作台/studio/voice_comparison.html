@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>魔伊 · 同句声线试听</title>
+<style>
+body{max-width:1150px;margin:5vh auto;padding:0 20px;background:#faf6f8;color:#372637;font:16px/1.6 "Microsoft YaHei UI",sans-serif}
+h1{font-size:26px;margin:0}p{margin:6px 0}strong{font-size:19px}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px;margin-top:24px}
+section{background:white;border:1px solid #eadce5;border-radius:18px;padding:18px;--accent:#994567}
+section:nth-child(2){--accent:#924333}section:nth-child(3){--accent:#5a528f}
+h2{margin:0;color:var(--accent);font-size:21px}
+ol{padding:0;margin:10px 0 18px}
+li{display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid #f5edf2}
+audio{width:100%;min-width:0;height:42px}
+button{font:inherit;cursor:pointer;border:none;background:var(--accent);color:white;border-radius:12px;width:100%;padding:9px}
+li.playing b{color:var(--accent);text-decoration:underline;text-underline-offset:5px}
+</style>
+<h1>同句声线试听</h1>
+<p><strong lang="ja">{{line}}</strong><br>早上好！今天也一起加油吧！</p>
+<p>每人五段不同的原声参考，统一按 92% 语速合成。可按角色和编号反馈。</p>
+<main>{{groups}}</main>
+<script>
+const audio = [...document.querySelectorAll("audio")];
+let playlist = [];
+function stopSeries(){
+  playlist = [];
+  document.querySelectorAll("button").forEach(button => button.textContent = button.dataset.label);
+}
+function next(){
+  if (!playlist.length) return stopSeries();
+  const clip = playlist.shift();
+  clip.currentTime = 0;
+  clip.play().catch(stopSeries);
+}
+document.querySelectorAll("button").forEach(button => {
+  button.dataset.label = button.textContent;
+  button.onclick = () => {
+    const stopping = button.textContent !== button.dataset.label;
+    stopSeries();
+    audio.forEach(clip => clip.pause());
+    if (stopping) return;
+    playlist = [...button.parentElement.querySelectorAll("audio")];
+    button.textContent = "停止连播";
+    next();
+  };
+});
+audio.forEach(clip => {
+  clip.onpointerdown = stopSeries;
+  clip.onkeydown = stopSeries;
+  clip.onplay = () => {
+    audio.forEach(other => { if (other !== clip) other.pause(); });
+    clip.parentElement.classList.add("playing");
+  };
+  clip.onpause = () => clip.parentElement.classList.remove("playing");
+  clip.onended = next;
+});
+</script>
+</html>
