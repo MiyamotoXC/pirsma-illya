@@ -172,7 +172,7 @@ def import_picture(path, characters, kind="用户上传", page="", title="", ori
         return record["file"]
 
 
-def add_voice(role, path, subtitle, scene="tap", japanese="", origin="用户上传", reference="", emotions=None, gsv_profile=None):
+def add_voice(role, path, subtitle, scene="tap", japanese="", origin="用户上传", reference="", emotions=None, gsv_profile=None, tone_note="", rating=0, review_note=""):
     if scene not in SCENES or not subtitle.strip():
         raise ValueError("请选择触发场景，并填写中文字幕")
     d = draft(role)
@@ -196,12 +196,72 @@ def add_voice(role, path, subtitle, scene="tap", japanese="", origin="用户上�
                 line["emotions"]=emotions
             if gsv_profile:
                 line["gsvProfile"]=gsv_profile
+            if tone_note:
+                line["toneNote"]=tone_note.strip()
+            if rating:
+                line["rating"]=max(1,min(5,int(rating)))
+            if review_note:
+                line["reviewNote"]=review_note.strip()
             if origin.startswith("AI合成"):
                 inspect(dest)
                 line["cleanup"]=VERSION
             d["lines"]=[l for l in d["lines"] if l["id"]!=ident]+[line]
             write(draft_file(role),d)
         return line
+
+
+def rate_voice(role, line_id, rating, review_note="", tone_note=None, emotion=None):
+    """Save user experience rating (1-5), review note, and optional tone/emotion feedback."""
+    score = max(1, min(5, int(rating)))
+    with lock():
+        d = draft(role)
+        target = next((l for l in d["lines"] if l.get("id") == line_id), None)
+        if target is None:
+            raise ValueError("未找到指定台词：" + str(line_id))
+        target["rating"] = score
+        if review_note is not None:
+            target["reviewNote"] = str(review_note).strip()
+        if tone_note is not None:
+            target["toneNote"] = str(tone_note).strip()
+        if emotion is not None:
+            emo = str(emotion).strip()
+            if emo and emo != "自动判断":
+                target["emotions"] = [emo]
+        write(draft_file(role), d)
+        reviews_path = DRAFTS / (role_id(role) + ".reviews.json")
+        reviews = read(reviews_path) if reviews_path.is_file() else {}
+        reviews[line_id] = dict(
+            rating=score,
+            reviewNote=target.get("reviewNote", ""),
+            toneNote=target.get("toneNote", ""),
+            emotions=target.get("emotions", []),
+            text=target.get("text", ""),
+        )
+        write(reviews_path, reviews)
+        return target
+
+
+def update_voice_line(role, line_id, text=None, japanese=None, scene=None, emotion=None, tone_note=None):
+    """Edit subtitle, Japanese text, trigger scene, emotion, and tone note of an existing voice line."""
+    with lock():
+        d = draft(role)
+        target = next((l for l in d["lines"] if l.get("id") == line_id), None)
+        if target is None:
+            raise ValueError("未找到指定台词：" + str(line_id))
+        if text is not None and str(text).strip():
+            target["text"] = str(text).strip()
+        if japanese is not None:
+            target["japanese"] = str(japanese).strip()
+        if scene is not None and scene in SCENES:
+            target["events"] = [scene]
+        if emotion is not None:
+            emo = str(emotion).strip()
+            if emo and emo != "自动判断":
+                target["emotions"] = [emo]
+        if tone_note is not None:
+            target["toneNote"] = str(tone_note).strip()
+        write(draft_file(role), d)
+        return target
 
 
 def extract_portrait(role, image, box=None, outline=None):

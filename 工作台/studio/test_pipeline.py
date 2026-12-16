@@ -6,8 +6,10 @@ from unittest.mock import patch
 
 import library as lib
 import mcp_server
+import motion_designer
 import online
 import pipeline
+import planner
 
 
 class PipelineTest(unittest.TestCase):
@@ -42,8 +44,61 @@ class PipelineTest(unittest.TestCase):
             "auto_rig",
             "verify_product",
             "generate_pet_workflow",
+            "design_motion",
+            "research_character",
+            "rate_voice",
         ):
             self.assertIn(required, listed)
+
+    def test_custom_keyword_motion_smoothness(self):
+        res = motion_designer.design_motion("害羞转圈欢呼", seconds=2.4, loop=False, tier="free")
+        m = res["motion"]
+        self.assertEqual(m["seconds"], 2.4)
+        self.assertFalse(m["loop"])
+        self.assertTrue(len(m["tracks"]) >= 3)
+        for ch, pts in m["tracks"].items():
+            lo, hi, rest = motion_designer.TRACK_SPEC[ch]
+            self.assertEqual(pts[0][0], 0.0)
+            self.assertEqual(pts[-1][0], 1.0)
+            self.assertEqual(pts[0][1], rest)
+            self.assertEqual(pts[-1][1], rest)
+            for (t0, v0), (t1, v1) in zip(pts, pts[1:]):
+                self.assertGreater(t1, t0)
+                self.assertTrue(lo <= v0 <= hi and lo <= v1 <= hi)
+
+    def test_plan_edit_produce_and_voice_rating(self):
+        active = lib.read(lib.PRODUCTS / "魔伊" / "角色包" / "active.json")
+        sample_portrait = lib.PRODUCTS / "魔伊" / "角色包" / active["illya"] / "portrait.png"
+        prev_product = lib.BASE.name
+        temp_product = "ci-plan-" + uuid.uuid4().hex[:8]
+        temp_dir = lib.PRODUCTS / temp_product
+        try:
+            plan = planner.research_character("测试精灵", work="原创", tier="free")
+            plan["recommended_actions"] = ["害羞捂脸", "开心欢呼"]
+            plan["dialogue_plan"][0]["text"] = "自定义开场白！"
+            plan["dialogue_plan"][0]["emotion"] = "元气开心"
+            plan["dialogue_plan"][0]["toneNote"] = "语速稍慢、句尾带笑意"
+            res = planner.produce_from_plan(
+                product=temp_product,
+                role="elf",
+                plan=plan,
+                image_path=str(sample_portrait),
+                tier="free",
+                skip_rig=True,
+                skip_verify=True,
+            )
+            self.assertEqual(len(res["output"]["custom_motions"]), 2)
+            d = lib.draft("elf")
+            startup = next(l for l in d["lines"] if "startup" in l["events"])
+            self.assertEqual(startup["text"], "自定义开场白！")
+            self.assertEqual(startup["toneNote"], "语速稍慢、句尾带笑意")
+            rated = lib.rate_voice("elf", startup["id"], 5, review_note="语气很自然", tone_note="句尾上扬", emotion="元气开心")
+            self.assertEqual(rated["rating"], 5)
+            self.assertEqual(rated["reviewNote"], "语气很自然")
+        finally:
+            lib.switch_product(prev_product)
+            if temp_dir.exists():
+                shutil.rmtree(temp_dir, ignore_errors=True)
 
     def test_end_to_end_local_reference_workflow(self):
         # Use existing transparent portrait from active illya pack as local input

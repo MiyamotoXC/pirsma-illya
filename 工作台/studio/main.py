@@ -10,10 +10,13 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
+import emotion as emo
 import library as lib
+import motion_designer
 import motion_editor
 import online
 import pipeline
+import planner
 import providers as api
 
 # Visual palette — Starlight Rose & Pearl Lilac with Champagne Gold VIP accent
@@ -229,7 +232,22 @@ class Studio:
         self.wf_image = tk.StringVar(value="")
         self.wf_audio = tk.StringVar(value="")
         self.wf_tier = tk.StringVar(value="free")
+        self.wf_prompt = tk.StringVar(value="")
+        self.wf_actions = tk.StringVar(value="招手打招呼, 开心欢呼, 害羞捂脸")
+        self.wf_match_note = tk.StringVar(value="提示：VIP 高级版会先检索角色是否存在并整理人设方案，供你修改后再出品。")
+        self.wf_plan = None
         self.wf_last_exe = ""
+
+        # Dialogue emotion / tone note & experience rating variables
+        self.voice_emotion = tk.StringVar(value="自动判断")
+        self.voice_tone_note = tk.StringVar(value="")
+        self.voice_rating = tk.IntVar(value=5)
+        self.voice_review = tk.StringVar(value="")
+
+        # Custom keyword motion designer variables
+        self.motion_keyword = tk.StringVar(value="")
+        self.motion_seconds = tk.StringVar(value="2.0")
+        self.motion_loop = tk.BooleanVar(value=False)
 
         container = ttk.Frame(root, padding=(18, 14, 18, 12))
         container.pack(fill="both", expand=True)
@@ -385,21 +403,31 @@ class Studio:
         actions.pack(fill="x", pady=(4, 0))
         ttk.Button(
             actions,
-            text="✦ 开始一键生成桌宠",
-            style="Primary.TButton",
-            command=lambda: self.guard(self.start_one_click),
+            text="✦ 检索人设并生成方案",
+            command=lambda: self.guard(self.generate_plan),
         ).pack(side="left", padx=(0, 8))
         ttk.Button(
             actions,
-            text="配置 VIP 模型",
-            style="Vip.TButton",
-            command=lambda: self.guard(self.open_vip_modal),
+            text="✦ 按当前方案出品桌宠",
+            style="Primary.TButton",
+            command=lambda: self.guard(self.start_one_click),
         ).pack(side="left", padx=(0, 8))
         ttk.Button(
             actions,
             text="启动生成成品",
             command=lambda: self.guard(self._launch_wf_output),
         ).pack(side="left")
+
+        # Editable blueprint preview box (user reviews & edits before producing)
+        plan_box = tk.Frame(left, bg=PALETTE["bg"], highlightbackground=PALETTE["border"], highlightthickness=1, padx=10, pady=8)
+        plan_box.pack(fill="x", pady=(10, 0))
+        tk.Label(plan_box, text="基本方案（可先修改再出品）", bg=PALETTE["bg"], fg=PALETTE["text"], font=FONT_BOLD).pack(anchor="w")
+        tk.Label(plan_box, textvariable=self.wf_match_note, bg=PALETTE["bg"], fg=PALETTE["muted"], font=FONT_SUB, wraplength=500, justify="left").pack(anchor="w", pady=(2, 6))
+        for lbl, var in [("立绘提示词", self.wf_prompt), ("推荐动作词", self.wf_actions)]:
+            r = tk.Frame(plan_box, bg=PALETTE["bg"])
+            r.pack(fill="x", pady=2)
+            tk.Label(r, text=lbl, bg=PALETTE["bg"], fg=PALETTE["text"], font=FONT_SUB, width=10, anchor="w").pack(side="left")
+            ttk.Entry(r, textvariable=var).pack(side="left", fill="x", expand=True)
 
         # Right column: Stage progress & live log
         right = ttk.Frame(body, style="Inner.TFrame")
@@ -489,26 +517,32 @@ class Studio:
         )
 
     def _build_voice_tab(self, parent):
-        for label, var in [("参考音频或待导入音频", self.reference), ("中文字幕", self.subtitle), ("日语台词", self.japanese)]:
+        for label, var in [("参考音频或待导入音频", self.reference), ("中文字幕（可自主编写/修改）", self.subtitle), ("日语台词", self.japanese)]:
             ttk.Label(parent, text=label, style="CardMuted.TLabel").pack(anchor="w")
-            ttk.Entry(parent, textvariable=var).pack(fill="x", pady=(2, 6))
+            ttk.Entry(parent, textvariable=var).pack(fill="x", pady=(2, 4))
         bar = ttk.Frame(parent, style="Inner.TFrame")
-        bar.pack(fill="x", pady=(2, 0))
-        ttk.Label(bar, text="触发场景", style="Card.TLabel").pack(side="left", padx=(0, 6))
-        ttk.Combobox(bar, textvariable=self.scene, values=lib.SCENES, state="readonly", width=16).pack(side="left")
-        ttk.Label(bar, text="合成引擎", style="Card.TLabel").pack(side="left", padx=(14, 6))
-        ttk.Combobox(bar, textvariable=self.backend, values=["qwen-local", "gpt-sovits", "gsv-local"], state="readonly", width=14).pack(side="left")
+        bar.pack(fill="x", pady=(2, 4))
+        ttk.Label(bar, text="场景", style="Card.TLabel").pack(side="left", padx=(0, 4))
+        ttk.Combobox(bar, textvariable=self.scene, values=lib.SCENES, state="readonly", width=13).pack(side="left")
+        ttk.Label(bar, text="情感", style="Card.TLabel").pack(side="left", padx=(10, 4))
+        emo_choices = ["自动判断"] + list(emo.PROFILES.keys())
+        ttk.Combobox(bar, textvariable=self.voice_emotion, values=emo_choices, state="readonly", width=12).pack(side="left")
+        ttk.Label(bar, text="引擎", style="Card.TLabel").pack(side="left", padx=(10, 4))
+        ttk.Combobox(bar, textvariable=self.backend, values=["qwen-local", "gpt-sovits", "gsv-local"], state="readonly", width=12).pack(side="left")
+        ttk.Label(bar, text="语气补充", style="Card.TLabel").pack(side="left", padx=(10, 4))
+        ttk.Entry(bar, textvariable=self.voice_tone_note).pack(side="left", fill="x", expand=True)
         self.buttons(
             parent,
             ("选音频文件", self.pick_audio),
             ("采集 FGO 原声", self.capture),
             ("中文生成日语稿", self.translate),
             ("导入日语音频", self.upload_voice),
-            ("合成日语", self.synth),
+            ("按情感合成日语", self.synth),
+            ("保存台词修改", self.save_voice_edit),
         )
         self.voices = tk.Listbox(
             parent,
-            height=9,
+            height=7,
             exportselection=False,
             bg="#FFFFFF",
             fg=PALETTE["text"],
@@ -518,7 +552,21 @@ class Studio:
             borderwidth=1,
             highlightthickness=0,
         )
-        self.voices.pack(fill="both", expand=True, pady=(4, 6))
+        self.voices.pack(fill="both", expand=True, pady=(2, 6))
+        self.voices.bind("<<ListboxSelect>>", lambda _: self._on_voice_select())
+
+        # Voice experience rating & feedback card
+        rate_card = tk.Frame(parent, bg=PALETTE["bg"], highlightbackground=PALETTE["border"], highlightthickness=1, padx=10, pady=8)
+        rate_card.pack(fill="x", pady=(0, 4))
+        top_r = tk.Frame(rate_card, bg=PALETTE["bg"])
+        top_r.pack(fill="x")
+        tk.Label(top_r, text="语音体验打分：", bg=PALETTE["bg"], fg=PALETTE["text"], font=FONT_BOLD).pack(side="left")
+        for s in range(1, 6):
+            ttk.Radiobutton(top_r, text=f"{s}★", variable=self.voice_rating, value=s).pack(side="left", padx=3)
+        tk.Label(top_r, text="体验反馈 / 语气改进建议：", bg=PALETTE["bg"], fg=PALETTE["muted"], font=FONT_SUB).pack(side="left", padx=(12, 4))
+        ttk.Entry(top_r, textvariable=self.voice_review).pack(side="left", fill="x", expand=True, padx=(0, 8))
+        ttk.Button(top_r, text="保存打分", style="Primary.TButton", command=lambda: self.guard(self.save_voice_rating)).pack(side="left")
+
         self.buttons(
             parent,
             ("试听选中台词", self.preview),
@@ -529,12 +577,35 @@ class Studio:
     def _build_model_tab(self, parent):
         self.current = ttk.Label(parent, style="Card.TLabel")
         self.current.pack(anchor="w", pady=(0, 10))
+
+        # Keyword-driven custom smooth motion designer card
+        design_card = tk.Frame(parent, bg=PALETTE["bg"], highlightbackground=PALETTE["border"], highlightthickness=1, padx=12, pady=10)
+        design_card.pack(fill="x", pady=(0, 10))
+        tk.Label(design_card, text="✦ 关键词自定义流畅动作设计", bg=PALETTE["bg"], fg=PALETTE["text"], font=FONT_SECTION).pack(anchor="w")
+        tk.Label(
+            design_card,
+            text="输入动作关键词（如：害羞捂脸、转圈欢呼、生气跺脚、挥舞魔杖、歪头思考），自动生成首尾平滑衔接的连续关键帧，可直接预览或进入曲线编辑器精调。",
+            bg=PALETTE["bg"],
+            fg=PALETTE["muted"],
+            font=FONT_SUB,
+            wraplength=920,
+        ).pack(anchor="w", pady=(2, 8))
+        drow = tk.Frame(design_card, bg=PALETTE["bg"])
+        drow.pack(fill="x")
+        tk.Label(drow, text="动作关键词", bg=PALETTE["bg"], fg=PALETTE["text"], font=FONT_BASE).pack(side="left", padx=(0, 6))
+        ttk.Entry(drow, textvariable=self.motion_keyword, width=28).pack(side="left", padx=(0, 10))
+        tk.Label(drow, text="时长(秒)", bg=PALETTE["bg"], fg=PALETTE["text"], font=FONT_BASE).pack(side="left", padx=(0, 4))
+        ttk.Entry(drow, textvariable=self.motion_seconds, width=6).pack(side="left", padx=(0, 10))
+        ttk.Checkbutton(drow, text="循环", variable=self.motion_loop).pack(side="left", padx=(0, 10))
+        ttk.Button(drow, text="✦ 生成流畅动作", style="Primary.TButton", command=lambda: self.guard(self.create_custom_motion)).pack(side="left", padx=(0, 8))
+        ttk.Button(drow, text="预览选中动作", command=lambda: self.guard(self.preview_motion)).pack(side="left")
+
         self.motion = tk.StringVar(value="wave")
         line = ttk.Frame(parent, style="Inner.TFrame")
         line.pack(fill="x", pady=8)
-        ttk.Label(line, text="Cubism 动作槽", style="Card.TLabel").pack(side="left")
-        action_ids = [m["id"] for m in lib.read(lib.STUDIO / "motions.json")]
-        ttk.Combobox(line, textvariable=self.motion, values=action_ids, state="readonly", width=14).pack(side="left", padx=8)
+        ttk.Label(line, text="动作槽", style="Card.TLabel").pack(side="left")
+        self.motion_box = ttk.Combobox(line, textvariable=self.motion, values=self._motion_ids(), state="readonly", width=18)
+        self.motion_box.pack(side="left", padx=8)
         ttk.Button(line, text="导入动作文件", command=lambda: self.guard(self.import_motion)).pack(side="left")
         ttk.Button(line, text="编辑动作曲线", command=lambda: self.guard(lambda: motion_editor.curves(self))).pack(side="left", padx=8)
         ttk.Button(line, text="标定行走关节", command=lambda: self.guard(lambda: motion_editor.joints(self))).pack(side="left")
@@ -596,6 +667,72 @@ class Studio:
             raise ValueError("尚未生成可运行的桌宠程序")
         os.startfile(target)
 
+    def _motion_ids(self):
+        target = motion_designer.motions_path()
+        items = lib.read(target) if target.is_file() else lib.read(lib.STUDIO / "motions.json")
+        return [m["id"] for m in items]
+
+    def create_custom_motion(self):
+        kw = self.motion_keyword.get().strip()
+        if not kw:
+            raise ValueError("请输入动作关键词，例如：害羞捂脸、转圈欢呼")
+        sec_str = self.motion_seconds.get().strip()
+        sec = float(sec_str) if sec_str else None
+        tier = self.wf_tier.get()
+        holder = {}
+
+        def job():
+            res = motion_designer.design_motion(kw, seconds=sec, loop=self.motion_loop.get(), tier=tier, allow_fallback=True)
+            holder["saved"] = motion_designer.save_motion(res["motion"])
+            holder["provider"] = res["provider"]
+
+        def done():
+            m = holder["saved"]["motion"]
+            self.motion_box.configure(values=self._motion_ids())
+            self.motion.set(m["id"])
+            self.status.set(f"已生成流畅动作「{m['label']}」({m['id']}，{m['seconds']}s，引擎：{holder['provider']})")
+            messagebox.showinfo("自定义动作设计", f"已生成并保存动作「{m['label']}」（ID: {m['id']}）\n可点击「预览选中动作」或「编辑动作曲线」微调。")
+
+        self.run(job, done)
+
+    def preview_motion(self):
+        role = self.role.get().strip()
+        action = self.motion.get().strip()
+        target = motion_designer.motions_path()
+        items = lib.read(target) if target.is_file() else lib.read(lib.STUDIO / "motions.json")
+        self.run(lambda: motion_editor.preview_motion(role, action, items))
+
+    def generate_plan(self):
+        name = self.wf_name.get().strip()
+        if not name:
+            raise ValueError("请先填写角色名称")
+        work = self.wf_work.get().strip()
+        persona = self.wf_persona.get().strip()
+        tier = self.wf_tier.get()
+        holder = {}
+        self._append_wf_log(f"\n>>> 正在检索角色并生成基本方案：{name}（模式={tier}）...")
+
+        def job():
+            holder["plan"] = planner.research_character(name, work=work, persona=persona, tier=tier, allow_fallback=True)
+
+        def done():
+            plan = holder["plan"]
+            self.wf_plan = plan
+            if plan.get("work"):
+                self.wf_work.set(plan["work"])
+            if plan.get("persona"):
+                self.wf_persona.set(plan["persona"])
+            self.wf_prompt.set(plan.get("portrait_prompt", ""))
+            self.wf_actions.set(", ".join(plan.get("recommended_actions") or []))
+            badge = "【已知角色】" if plan.get("exists_known") else "【原创/本地方案】"
+            self.wf_match_note.set(f"{badge} {plan.get('match_note', '')}（来源：{plan.get('provider')}）")
+            self._append_wf_log(f"✓ 方案已就绪：{badge} {plan.get('match_note', '')}")
+            self._append_wf_log(f"  人设：{plan.get('persona', '')}")
+            self._append_wf_log(f"  推荐动作：{', '.join(plan.get('recommended_actions') or [])}")
+            self._append_wf_log("  你可以在左侧修改人设、立绘提示词和推荐动作，确认无误后点击「✦ 按当前方案出品桌宠」。")
+
+        self.run(job, done)
+
     def start_one_click(self):
         product = self.wf_product.get().strip()
         role = self.wf_role.get().strip()
@@ -613,21 +750,26 @@ class Studio:
 
         for key, _ in STAGE_LABELS:
             self._set_stage_badge(key, "进行中…", "running")
-        self._append_wf_log(f"\n>>> 启动一键生成：{product} / {role} ({name}) · 模式={tier}")
+        self._append_wf_log(f"\n>>> 启动按方案出品：{product} / {role} ({name}) · 模式={tier}")
 
+        plan = dict(self.wf_plan or {})
+        plan.update(
+            name=name,
+            work=self.wf_work.get().strip(),
+            persona=self.wf_persona.get().strip(),
+            portrait_prompt=self.wf_prompt.get().strip(),
+            recommended_actions=[x.strip() for x in self.wf_actions.get().replace("，", ",").split(",") if x.strip()],
+        )
         holder = {}
 
         def job():
-            holder["result"] = pipeline.run_workflow(
+            holder["result"] = planner.produce_from_plan(
                 product=product,
                 role=role,
-                name=name,
-                work=self.wf_work.get().strip(),
-                persona=self.wf_persona.get().strip(),
-                tier=tier,
+                plan=plan,
                 image_path=self.wf_image.get().strip(),
                 voice_ref=self.wf_audio.get().strip(),
-                allow_fallback=True,
+                tier=tier,
             )
 
         def finish():
@@ -637,7 +779,7 @@ class Studio:
                 if not info:
                     self._set_stage_badge(key, "已跳过", "muted")
                 elif info["status"] == "done":
-                    self._set_stage_badge(key, f"完成 · {info['seconds']}s", "ok")
+                    self._set_stage_badge(key, f"完成 · {info.get('seconds', 0)}s", "ok")
                 elif info["status"] == "fallback_static":
                     self._set_stage_badge(key, "静态立绘回退", "warn")
                 else:
@@ -645,13 +787,16 @@ class Studio:
             out = res["output"]
             self.wf_last_exe = out["exe"]
             self._append_wf_log(f"✓ 成品已生成：{out['version']}")
+            if out.get("custom_motions"):
+                self._append_wf_log(f"✓ 已自动写入自定义动作：{', '.join(out['custom_motions'])}")
             self._append_wf_log(f"✓ 运行路径：{out['exe']}（验收：{'通过' if out['verified'] else '未通过/跳过'}）")
             choices = [p.name for p in lib.PRODUCTS.iterdir() if (p / "角色包/active.json").is_file()]
             self.product_box.configure(values=choices)
             self.product_box.set(lib.BASE.name)
+            self.motion_box.configure(values=self._motion_ids())
             self.role.set(role)
             self.load()
-            messagebox.showinfo("星光工房", f"桌宠「{name}」已一键生成完成！\n点击「启动生成成品」即可体验。")
+            messagebox.showinfo("星光工房", f"桌宠「{name}」已按你的方案出品完成！\n点击「启动生成成品」即可体验，也可切到「日语台词」试听并打分。")
 
         self.run(job, finish)
 
@@ -849,7 +994,57 @@ class Studio:
         self.voices.delete(0, tk.END)
         self.lines = d["lines"]
         for l in self.lines:
-            self.voices.insert(tk.END, l.get("origin", "日语原声") + " · " + l["text"])
+            stars = ("★" * int(l.get("rating", 0))) if l.get("rating") else "未评分"
+            emo_tag = "/".join(l.get("emotions", [])) or "日常"
+            tone = f" ({l['toneNote']})" if l.get("toneNote") else ""
+            self.voices.insert(tk.END, f"[{stars}] [{emo_tag}] {l.get('origin', '日语原声')} · {l['text']}{tone}")
+
+    def _on_voice_select(self):
+        sel = self.voices.curselection()
+        if not sel:
+            return
+        line = self.lines[sel[0]]
+        self.subtitle.set(line.get("text", ""))
+        self.japanese.set(line.get("japanese", ""))
+        if line.get("events"):
+            self.scene.set(line["events"][0])
+        self.voice_emotion.set(line["emotions"][0] if line.get("emotions") else "自动判断")
+        self.voice_tone_note.set(line.get("toneNote", ""))
+        self.voice_rating.set(int(line.get("rating") or 5))
+        self.voice_review.set(line.get("reviewNote", ""))
+
+    def save_voice_edit(self):
+        sel = self.voices.curselection()
+        if not sel:
+            raise ValueError("请先在下方列表选中一条台词")
+        line = self.lines[sel[0]]
+        lib.update_voice_line(
+            self.role.get(),
+            line["id"],
+            text=self.subtitle.get(),
+            japanese=self.japanese.get(),
+            scene=self.scene.get(),
+            emotion=self.voice_emotion.get(),
+            tone_note=self.voice_tone_note.get(),
+        )
+        self.refresh()
+        self.status.set("已保存台词与情感语气修改")
+
+    def save_voice_rating(self):
+        sel = self.voices.curselection()
+        if not sel:
+            raise ValueError("请先选中一条已生成的台词再打分")
+        line = self.lines[sel[0]]
+        lib.rate_voice(
+            self.role.get(),
+            line["id"],
+            self.voice_rating.get(),
+            review_note=self.voice_review.get(),
+            tone_note=self.voice_tone_note.get(),
+            emotion=self.voice_emotion.get(),
+        )
+        self.refresh()
+        self.status.set(f"已保存体验打分：{self.voice_rating.get()}★")
 
     def selected(self):
         sel = self.images.curselection()
@@ -991,8 +1186,10 @@ class Studio:
         self.reference.set(str(self.voice_line()))
 
     def upload_voice(self):
+        emo_val = self.voice_emotion.get()
+        emotions = [emo_val] if emo_val and emo_val != "自动判断" else None
         args = (self.role.get(), self.reference.get(), self.subtitle.get(), self.scene.get(), self.japanese.get())
-        self.run(lambda: lib.add_voice(*args), self.refresh)
+        self.run(lambda: lib.add_voice(*args, emotions=emotions, tone_note=self.voice_tone_note.get()), self.refresh)
 
     def synth(self):
         args = (self.role.get(), self.reference.get(), self.japanese.get(), self.subtitle.get(), self.scene.get())
@@ -1000,7 +1197,12 @@ class Studio:
         ref_text = simpledialog.askstring("参考录音", "参考录音的日语原文") if backend == "gpt-sovits" else ""
         if ref_text is None:
             return
-        self.run(lambda: api.synth(*args, backend=backend, ref_text=ref_text), self.refresh)
+        emo_override = "" if self.voice_emotion.get() == "自动判断" else self.voice_emotion.get()
+        tone_note = self.voice_tone_note.get().strip()
+        self.run(
+            lambda: api.synth(*args, backend=backend, ref_text=ref_text, emotion_override=emo_override, tone_note=tone_note),
+            self.refresh,
+        )
 
     def translate(self):
         source = self.subtitle.get()

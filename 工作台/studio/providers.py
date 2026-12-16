@@ -139,7 +139,7 @@ def preferred_gsv(role):
     bank="伊莉雅原声库" if role=="illya" else "双人训练原声库"
     return lib.ROOT/"日语原声"/bank/(key[:3]+"-0_"+key[3:]+".mp3")
 
-def synth(role, reference, japanese, subtitle, scene="tap", ref_text="", backend="qwen-local"):
+def synth(role, reference, japanese, subtitle, scene="tap", ref_text="", backend="qwen-local", emotion_override="", tone_note=""):
     if not japanese.strip() or not subtitle.strip():raise ValueError("请填写日语台词与中文字幕")
     from emotion import PROFILES, plan, finish
     style=""
@@ -152,6 +152,8 @@ def synth(role, reference, japanese, subtitle, scene="tap", ref_text="", backend
             ref_text=ref_text or entry["sample_text"]
             style=entry.get("style","")
     sentences=plan(japanese,scene,subtitle,style)
+    if emotion_override and emotion_override in PROFILES:
+        sentences=[(part, emotion_override) for part, _ in sentences]
     with tempfile.TemporaryDirectory() as td:
         out=Path(td)/"line.wav"
         if backend in ("gsv-local","gsv-local-04"):
@@ -165,7 +167,7 @@ def synth(role, reference, japanese, subtitle, scene="tap", ref_text="", backend
                                   capture_output=True,encoding="utf8",errors="replace",env=dict(os.environ,PYTHONIOENCODING="utf-8",GSV_CPU_INFER="1" if profile.get("device")=="cpu" else "0"))
             if result.returncode:raise RuntimeError(result.stderr[-900:])
             return add_voice(role,out,subtitle,scene,japanese,"AI合成 · GPT-SoVITS v2 · "+take,
-                             source.relative_to(lib.ROOT).as_posix(),[label for _,label in sentences],role+"-v2/"+take)
+                             source.relative_to(lib.ROOT).as_posix(),[label for _,label in sentences],role+"-v2/"+take,tone_note=tone_note)
         if backend=="qwen-local":
             py=PYTHON
             subprocess.run([str(py),str(STUDIO/"qwen_voice.py"),str(ref),japanese,str(out),scene,subtitle,ref_text,style],check=True,
@@ -184,7 +186,7 @@ def synth(role, reference, japanese, subtitle, scene="tap", ref_text="", backend
             finish(segments,out,.92)
         else:raise ValueError("未知语音引擎")
         return add_voice(role,out,subtitle,scene,japanese,"AI合成 · "+backend,str(ref),
-                         emotions=[label for _,label in sentences])
+                         emotions=[label for _,label in sentences],tone_note=tone_note)
 
 def local_inference(mode, value, output, *args):
     python = PYTHON if mode == "recognize" else PROJECT / ".engine/Scripts/python.exe"
