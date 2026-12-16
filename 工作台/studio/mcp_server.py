@@ -6,6 +6,7 @@ import sys
 import library as lib
 import providers as api
 import online
+import pipeline
 
 def import_image(role, path):
     return lib.import_picture(Path(path),[lib.draft(role)["name"]])
@@ -26,12 +27,44 @@ def list_images(role="", kind=""):
     label=lib.draft(role)["name"] if role else ""
     return [r for r in lib.read(lib.INDEX) if (not label or label in r["characters"]) and (not kind or kind in r["types"])]
 
+def create_product(name):
+    return str(lib.create_product(name))
+
+def switch_product(name):
+    return lib.switch_product(name)
+
+def extract_portrait(role, image):
+    return lib.extract_portrait(role, image)
+
+def auto_rig(role, image=""):
+    return lib.auto_rig(role, image=image)
+
+def verify_product(role="", product=""):
+    return lib.verify_product(role=role, product=product)
+
+def workflow_capabilities(tier="free"):
+    return pipeline.tier_capabilities(tier)
+
+def generate_pet_workflow(product, role, name, work="", persona="", tier="free", image_path="", voice_ref="", voice_ref_text="", prompt=""):
+    return pipeline.run_workflow(
+        product=product, role=role, name=name, work=work, persona=persona,
+        tier=tier, image_path=image_path, voice_ref=voice_ref,
+        voice_ref_text=voice_ref_text, prompt=prompt,
+    )
+
 def gallery():
     return lib.gallery()
 
 TOOLS={
     "online_status":(online.status,"Check optional online text model status locally. No credentials returned.",""),
     "online_text":(online.request_text,"Send explicitly supplied text to the configured external service if enabled. Task selects dialogue, emotion or translation model.",""),
+    "workflow_capabilities":(workflow_capabilities,"Inspect available local (free) vs online API (paid) routing for the one-click desktop pet workflow.",""),
+    "create_product":(create_product,"Create a new isolated desktop pet product directory with its own runtime exe.",""),
+    "switch_product":(switch_product,"Switch the active product workspace dynamically.",""),
+    "extract_portrait":(extract_portrait,"Remove background from a library image offline using U2-NetP and save a transparent portrait.",""),
+    "auto_rig":(auto_rig,"Automatically estimate face/arm landmarks and generate a Live2D moc3 draft for a character.",""),
+    "verify_product":(verify_product,"Run offline self-test and optional model-test on a built product executable.",""),
+    "generate_pet_workflow":(generate_pet_workflow,"Run the resumable end-to-end one-click desktop pet workflow (free local-first or paid API tier).",""),
     "transcribe_japanese":(api.recognize,"Transcribe local Japanese audio offline.",""),
     "local_picture":(api.local_picture,"Generate an image offline, optionally based on a library picture.",""),
     "set_character":(set_character,"Save a character draft by ID","aliases"),

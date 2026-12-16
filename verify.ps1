@@ -29,7 +29,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Python py_compile 失败" }
     Write-Output "  [OK] py_compile ($($pyFiles.Count) files)"
 
-    foreach ($t in @('工作台\studio\test_p0.py', '工作台\studio\test_binding.py')) {
+    foreach ($t in @('工作台\studio\test_p0.py', '工作台\studio\test_binding.py', '工作台\studio\test_pipeline.py')) {
         & $py $t
         if ($LASTEXITCODE -ne 0) { throw "$t 失败" }
         Write-Output "  [OK] $t"

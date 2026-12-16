@@ -12,7 +12,8 @@ import time
 import uuid
 import requests
 
-from library import PROJECT, PYTHON, STUDIO, BASE, ROOT, INDEX, read, write, draft, update, import_picture, add_voice, inside, lock, draft_file
+import library as lib
+from library import PROJECT, PYTHON, STUDIO, read, write, draft, update, import_picture, add_voice, inside, lock, draft_file
 
 class MediaPage(HTMLParser):
     def __init__(self, url):
@@ -44,7 +45,7 @@ def discover(role, query=""):
     # Retain all established official pages for this franchise. New roles can supply new sources.
     pages=list(d.get("sources",[]))
     if role in ("illya","kuro","miyu"):
-        for row in read(INDEX):
+        for row in read(lib.INDEX):
             for o in row["origins"]:
                 u=o.get("page","")
                 if u.startswith("https://") and u not in pages:pages.append(u)
@@ -66,7 +67,7 @@ def collect(role, urls):
     errors={}
     def fetch(u,page):
         hit=log.get(u,{})
-        if hit.get("file") and inside(ROOT,hit["file"]).is_file():return hit
+        if hit.get("file") and inside(lib.ROOT,hit["file"]).is_file():return hit
         with tempfile.TemporaryDirectory() as td:
             f=Path(td)/(Path(urlsplit(u).path).name or "image")
             with public_get(u,stream=True) as resp,f.open("wb") as dest:
@@ -107,7 +108,7 @@ def collect_audio(role, servant):
             for line in group["voiceLines"]:
                 yield from zip(line["id"],line["audioAssets"],line["text"])
     translations={k:re.sub(r"\[r\]|\r|\n","",t) for k,_,t in entries(cn)}
-    folder=ROOT/"待核对原声"/role/str(servant);folder.mkdir(parents=True,exist_ok=True)
+    folder=lib.ROOT/"待核对原声"/role/str(servant);folder.mkdir(parents=True,exist_ok=True)
     index=folder/"index.json"
     rows=read(index) if index.exists() else {}
     for key,url,japanese in entries(jp):
@@ -120,15 +121,15 @@ def collect_audio(role, servant):
             tmp=dest.with_suffix(".part");tmp.write_bytes(data)
             subprocess.run(["ffprobe","-v","error",str(tmp)],check=True)
             os.replace(tmp,dest)
-            rows[key]=dict(file=str(dest.relative_to(ROOT)),text=translations.get(key,""),japanese=japanese,url=url)
+            rows[key]=dict(file=str(dest.relative_to(lib.ROOT)),text=translations.get(key,""),japanese=japanese,url=url)
         except Exception as e:rows[key]=dict(error=str(e),url=url)
         write(index,rows)
     return dict(index=str(index),count=len(rows),failed=sum("error" in r for r in rows.values()))
 
 def gsv_profile(role):
     name={"illya":"伊莉雅","kuro":"小黑","miyu":"美游"}.get(role)
-    if BASE.name!="魔伊" or not name:return None
-    path=BASE/"试听记录"/("GPT-SoVITS-"+name)/"评分.json"
+    if lib.BASE.name!="魔伊" or not name:return None
+    path=lib.BASE/"试听记录"/("GPT-SoVITS-"+name)/"评分.json"
     return read(path) if path.is_file() else None
 
 def preferred_gsv(role):
@@ -136,7 +137,7 @@ def preferred_gsv(role):
     if not profile:return None
     key=profile["reference"]
     bank="伊莉雅原声库" if role=="illya" else "双人训练原声库"
-    return ROOT/"日语原声"/bank/(key[:3]+"-0_"+key[3:]+".mp3")
+    return lib.ROOT/"日语原声"/bank/(key[:3]+"-0_"+key[3:]+".mp3")
 
 def synth(role, reference, japanese, subtitle, scene="tap", ref_text="", backend="qwen-local"):
     if not japanese.strip() or not subtitle.strip():raise ValueError("请填写日语台词与中文字幕")
@@ -144,7 +145,7 @@ def synth(role, reference, japanese, subtitle, scene="tap", ref_text="", backend
     style=""
     ref=Path(reference).resolve()
     if not ref.is_file():raise FileNotFoundError(ref)
-    selected=ROOT/"日语原声/已选声线/声线.json"
+    selected=lib.ROOT/"日语原声/已选声线/声线.json"
     if selected.is_file():
         entry=read(selected).get(role)
         if entry and ref==(selected.parent/entry["sample"]).resolve():
@@ -164,7 +165,7 @@ def synth(role, reference, japanese, subtitle, scene="tap", ref_text="", backend
                                   capture_output=True,encoding="utf8",errors="replace",env=dict(os.environ,PYTHONIOENCODING="utf-8",GSV_CPU_INFER="1" if profile.get("device")=="cpu" else "0"))
             if result.returncode:raise RuntimeError(result.stderr[-900:])
             return add_voice(role,out,subtitle,scene,japanese,"AI合成 · GPT-SoVITS v2 · "+take,
-                             source.relative_to(ROOT).as_posix(),[label for _,label in sentences],role+"-v2/"+take)
+                             source.relative_to(lib.ROOT).as_posix(),[label for _,label in sentences],role+"-v2/"+take)
         if backend=="qwen-local":
             py=PYTHON
             subprocess.run([str(py),str(STUDIO/"qwen_voice.py"),str(ref),japanese,str(out),scene,subtitle,ref_text,style],check=True,
@@ -204,7 +205,7 @@ def recognize(path):
 
 
 def local_picture(role, prompt, image=""):
-    source = [str(inside(ROOT, image))] if image else []
+    source = [str(inside(lib.ROOT, image))] if image else []
     with tempfile.TemporaryDirectory() as work:
         output = Path(work) / "portrait.png"
         local_inference("draw", prompt, output, *source)
@@ -237,7 +238,7 @@ def chibi(role,image,workflow,prompt):
         raise ValueError("工作流需要 LoadImage 输入和 SaveImage 输出，请从 ComfyUI 导出 API 格式")
     if len(inputs)>1:raise ValueError("请选择单参考图工作流")
     endpoint=os.environ.get("COMFYUI_URL","http://127.0.0.1:8188").rstrip("/")
-    with inside(ROOT,image).open("rb") as f:
+    with inside(lib.ROOT,image).open("rb") as f:
         res=requests.post(endpoint+"/upload/image",files={"image":(uuid.uuid4().hex+".png",f)},timeout=45)
     res.raise_for_status(); inputs[0]["inputs"]["image"]=res.json()["name"]
     for n in graph.values():

@@ -30,6 +30,22 @@ def product_path(name):
     return path
 
 
+def switch_product(name):
+    global BASE, ROOT, INDEX, PACKS, DRAFTS, ART, VOICE
+    path = product_path(name)
+    if not path.is_dir():
+        raise FileNotFoundError("产品不存在：" + name)
+    os.environ["PET_PRODUCT"] = name
+    BASE = path
+    ROOT = BASE / "素材库"
+    INDEX = ROOT / "图片索引.json"
+    PACKS = BASE / "角色包"
+    DRAFTS = BASE / "制作草稿"
+    ART = ROOT / "组合画面/阵容.json"
+    VOICE = ROOT / "日语原声/catalog.json"
+    return str(BASE)
+
+
 BASE = product_path(os.environ.get("PET_PRODUCT", "魔伊"))
 ROOT = BASE / "素材库"
 INDEX = ROOT / "图片索引.json"
@@ -301,6 +317,66 @@ def publish(role):
         # Only a freshly created unpublished package can reach this branch.
         shutil.rmtree(folder)
         raise
+
+
+def auto_rig(role, image="", landmarks=None):
+    """Automatically estimate face/arm landmarks and build a Live2D moc3 draft."""
+    d = draft(role)
+    rel = image or d.get("image", "")
+    if not rel:
+        raise ValueError("请先为角色选择透明立绘")
+    source = inside(ROOT, rel)
+    if not source.is_file():
+        raise FileNotFoundError(source)
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    if landmarks is None:
+        raw = subprocess.check_output(
+            [str(PYTHON), str(STUDIO / "auto_landmarks.py"), "portrait", str(source)],
+            text=True, encoding="utf8", errors="replace", creationflags=flags, timeout=60,
+        )
+        marks = json.loads(raw)
+        if "error" in marks:
+            raise ValueError("自动标定失败：" + marks["error"])
+    else:
+        marks = landmarks
+    folder = DRAFTS / (role_id(role) + "-rig-" + uuid.uuid4().hex[:12])
+    folder.mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(
+        [str(PYTHON), str(STUDIO / "rig.py"), str(source), str(folder), json.dumps(marks, ensure_ascii=False)],
+        capture_output=True, text=True, encoding="utf8", errors="replace", creationflags=flags, timeout=120,
+    )
+    if result.returncode:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise RuntimeError(result.stderr.strip()[-600:] or "Live2D 绑定生成失败")
+    model_path = (folder / "pet.model3.json").resolve()
+    model_files(model_path)
+    update(role, image=rel, model=str(model_path))
+    return dict(model=str(model_path), landmarks=marks)
+
+
+def verify_product(role="", product=""):
+    """Run offline self-test (and optional model-test) against the built desktop pet exe."""
+    target = product_path(product) if product else BASE
+    exe = target / "桌宠.exe"
+    if not exe.is_file():
+        raise FileNotFoundError(exe)
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    args_list = [["--self-test"]]
+    if role:
+        args_list.append(["--model-test", role_id(role)])
+    checks = []
+    ok = True
+    for args in args_list:
+        proc = subprocess.run(
+            [str(exe), *args],
+            capture_output=True, text=True, encoding="utf8", errors="replace",
+            creationflags=flags, timeout=45,
+        )
+        passed = proc.returncode == 0
+        ok = ok and passed
+        checks.append(dict(args=args, passed=passed, exit_code=proc.returncode,
+                           output=(proc.stdout + proc.stderr).strip()[-400:]))
+    return dict(ok=ok, product=target.name, exe=str(exe), checks=checks)
 
 
 def gallery():
