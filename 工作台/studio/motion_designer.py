@@ -11,6 +11,9 @@ from pathlib import Path
 import library as lib
 import online
 
+MAX_SPECIAL_MOTIONS = 10
+BASIC_MOTION_IDS = frozenset({"walk", "wave", "sit", "sideLay", "duckSit"})
+
 # Safe physical bounds and neutral rest value per track
 TRACK_SPEC = {
     "y": (-30.0, 26.0, 0.0),
@@ -296,17 +299,49 @@ def motions_path(product=""):
     return base / "场景/motions.json"
 
 
+def list_custom_motions(product=""):
+    """Return user-designed special motions (id starting with custom_) for a product."""
+    target = motions_path(product)
+    if not target.is_file():
+        return []
+    return [m for m in lib.read(target) if str(m.get("id", "")).startswith("custom_")]
+
+
+def delete_motion(motion_id, product=""):
+    """Delete a user-designed custom special motion from 场景/motions.json."""
+    if not str(motion_id).startswith("custom_"):
+        raise ValueError("只能删除自定义特殊动作，基础动作不可删除。")
+    target = motions_path(product)
+    if not target.is_file():
+        raise FileNotFoundError(target)
+    items = lib.read(target)
+    kept = [m for m in items if m.get("id") != motion_id]
+    if len(kept) == len(items):
+        raise ValueError("未找到自定义动作：" + str(motion_id))
+    lib.write(target, kept)
+    return dict(removed=motion_id, remaining_custom=len([m for m in kept if str(m.get("id", "")).startswith("custom_")]))
+
+
 def save_motion(motion, product=""):
-    """Upsert a custom motion into the product's 场景/motions.json."""
+    """Upsert a custom motion into the product's 场景/motions.json (max 5 custom special motions)."""
     target = motions_path(product)
     items = lib.read(target) if target.is_file() else lib.read(lib.STUDIO / "motions.json")
+    mid = str(motion.get("id", ""))
     replaced = False
     for i, existing in enumerate(items):
-        if existing.get("id") == motion["id"]:
+        if existing.get("id") == mid:
             items[i] = motion
             replaced = True
             break
     if not replaced:
+        if mid.startswith("custom_"):
+            custom_count = sum(1 for m in items if str(m.get("id", "")).startswith("custom_"))
+            if custom_count >= MAX_SPECIAL_MOTIONS:
+                raise ValueError(
+                    f"除基础动作（站立、走动、挥手、坐立、躺下）外，每个角色最多设计 {MAX_SPECIAL_MOTIONS} 个特殊动作。"
+                    "请先删除一个已有自定义动作后再新增。"
+                )
         items.append(motion)
     lib.write(target, items)
-    return dict(path=str(target), motion=motion, total=len(items))
+    custom_total = sum(1 for m in items if str(m.get("id", "")).startswith("custom_"))
+    return dict(path=str(target), motion=motion, total=len(items), custom_count=custom_total, custom_limit=MAX_SPECIAL_MOTIONS)

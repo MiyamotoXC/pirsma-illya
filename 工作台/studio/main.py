@@ -347,7 +347,7 @@ class Studio:
         ttk.Label(left, text="一键生成桌面宠物", style="Section.TLabel").pack(anchor="w")
         ttk.Label(
             left,
-            text="默认使用本机免费模型（无需注册登录）。提供参考图/音频可精修，留空则全自动生成。",
+            text="默认使用本机免费模型（免注册）。除基础动作（站立/走动/挥手/坐立/躺下）外最多设计 10 个特殊动作；多角色组队为「魔伊」专用。",
             style="CardMuted.TLabel",
             wraplength=500,
         ).pack(anchor="w", pady=(2, 12))
@@ -581,10 +581,22 @@ class Studio:
         # Keyword-driven custom smooth motion designer card
         design_card = tk.Frame(parent, bg=PALETTE["bg"], highlightbackground=PALETTE["border"], highlightthickness=1, padx=12, pady=10)
         design_card.pack(fill="x", pady=(0, 10))
-        tk.Label(design_card, text="✦ 关键词自定义流畅动作设计", bg=PALETTE["bg"], fg=PALETTE["text"], font=FONT_SECTION).pack(anchor="w")
+        dhead = tk.Frame(design_card, bg=PALETTE["bg"])
+        dhead.pack(fill="x")
+        tk.Label(dhead, text="✦ 关键词自定义流畅动作设计", bg=PALETTE["bg"], fg=PALETTE["text"], font=FONT_SECTION).pack(side="left")
+        self.motion_quota_label = tk.Label(
+            dhead,
+            text="",
+            bg=PALETTE["free_bg"],
+            fg=PALETTE["free_fg"],
+            font=FONT_SUB,
+            padx=8,
+            pady=2,
+        )
+        self.motion_quota_label.pack(side="right")
         tk.Label(
             design_card,
-            text="输入动作关键词（如：害羞捂脸、转圈欢呼、生气跺脚、挥舞魔杖、歪头思考），自动生成首尾平滑衔接的连续关键帧，可直接预览或进入曲线编辑器精调。",
+            text="除基础动作（站立、走动、挥手、坐立、躺下）外，每个角色最多设计 10 个特殊动作。输入关键词即可生成首尾平滑衔接的连续关键帧。",
             bg=PALETTE["bg"],
             fg=PALETTE["muted"],
             font=FONT_SUB,
@@ -593,12 +605,14 @@ class Studio:
         drow = tk.Frame(design_card, bg=PALETTE["bg"])
         drow.pack(fill="x")
         tk.Label(drow, text="动作关键词", bg=PALETTE["bg"], fg=PALETTE["text"], font=FONT_BASE).pack(side="left", padx=(0, 6))
-        ttk.Entry(drow, textvariable=self.motion_keyword, width=28).pack(side="left", padx=(0, 10))
+        ttk.Entry(drow, textvariable=self.motion_keyword, width=24).pack(side="left", padx=(0, 10))
         tk.Label(drow, text="时长(秒)", bg=PALETTE["bg"], fg=PALETTE["text"], font=FONT_BASE).pack(side="left", padx=(0, 4))
         ttk.Entry(drow, textvariable=self.motion_seconds, width=6).pack(side="left", padx=(0, 10))
         ttk.Checkbutton(drow, text="循环", variable=self.motion_loop).pack(side="left", padx=(0, 10))
-        ttk.Button(drow, text="✦ 生成流畅动作", style="Primary.TButton", command=lambda: self.guard(self.create_custom_motion)).pack(side="left", padx=(0, 8))
-        ttk.Button(drow, text="预览选中动作", command=lambda: self.guard(self.preview_motion)).pack(side="left")
+        ttk.Button(drow, text="✦ 生成流畅动作", style="Primary.TButton", command=lambda: self.guard(self.create_custom_motion)).pack(side="left", padx=(0, 6))
+        ttk.Button(drow, text="预览选中动作", command=lambda: self.guard(self.preview_motion)).pack(side="left", padx=(0, 6))
+        ttk.Button(drow, text="删除自定义动作", command=lambda: self.guard(self.delete_custom_motion)).pack(side="left")
+        self._refresh_motion_quota()
 
         self.motion = tk.StringVar(value="wave")
         line = ttk.Frame(parent, style="Inner.TFrame")
@@ -672,6 +686,27 @@ class Studio:
         items = lib.read(target) if target.is_file() else lib.read(lib.STUDIO / "motions.json")
         return [m["id"] for m in items]
 
+    def _refresh_motion_quota(self):
+        if not hasattr(self, "motion_quota_label"):
+            return
+        used = len(motion_designer.list_custom_motions())
+        limit = motion_designer.MAX_SPECIAL_MOTIONS
+        full = used >= limit
+        self.motion_quota_label.configure(
+            text=f"特殊动作配额：{used} / {limit}",
+            bg=PALETTE["warn_bg"] if full else PALETTE["free_bg"],
+            fg=PALETTE["warn_fg"] if full else PALETTE["free_fg"],
+        )
+
+    def delete_custom_motion(self):
+        mid = self.motion.get().strip()
+        motion_designer.delete_motion(mid)
+        ids = self._motion_ids()
+        self.motion_box.configure(values=ids)
+        self.motion.set(ids[0] if ids else "wave")
+        self._refresh_motion_quota()
+        self.status.set(f"已删除自定义动作：{mid}")
+
     def create_custom_motion(self):
         kw = self.motion_keyword.get().strip()
         if not kw:
@@ -690,6 +725,7 @@ class Studio:
             m = holder["saved"]["motion"]
             self.motion_box.configure(values=self._motion_ids())
             self.motion.set(m["id"])
+            self._refresh_motion_quota()
             self.status.set(f"已生成流畅动作「{m['label']}」({m['id']}，{m['seconds']}s，引擎：{holder['provider']})")
             messagebox.showinfo("自定义动作设计", f"已生成并保存动作「{m['label']}」（ID: {m['id']}）\n可点击「预览选中动作」或「编辑动作曲线」微调。")
 

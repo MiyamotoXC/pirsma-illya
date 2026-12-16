@@ -168,6 +168,7 @@ def run_workflow(
     if not target_dir.exists():
         lib.create_product(product)
     lib.switch_product(product)
+    lib.assert_single_role_allowed(role)
     lib.update(role, name=name, work=work)
 
     state = _load_state(role, dict(

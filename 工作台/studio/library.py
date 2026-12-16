@@ -332,7 +332,26 @@ def attach_motion(role, action, filename):
     return update(role, model=str(path.resolve()))
 
 
+def is_team_enabled(name=None):
+    """Multi-character team mode is currently exclusive to the flagship 魔伊 product."""
+    return (name or BASE.name) == "魔伊"
+
+
+def assert_single_role_allowed(role):
+    """Reject adding a second character to non-魔伊 products."""
+    if is_team_enabled():
+        return
+    index = PACKS / "active.json"
+    active = read(index) if index.is_file() else {}
+    others = [k for k in active if k != role]
+    if others:
+        raise ValueError(
+            f"当前产品「{BASE.name}」已有角色「{others[0]}」。多角色组队目前为「魔伊」专用，自定义产品暂仅支持单角色模式；如需制作新角色，请新建独立产品。"
+        )
+
+
 def publish(role):
+    assert_single_role_allowed(role)
     d=draft(role)
     image=inside(ROOT,d["image"])
     if not image.is_file() or not d["lines"]: raise ValueError("发布前请选择立绘，并添加至少一条日语台词")

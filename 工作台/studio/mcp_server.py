@@ -60,6 +60,9 @@ def design_motion(keyword, seconds="", motion_id="", tier="free"):
     saved = motion_designer.save_motion(res["motion"])
     return dict(provider=res["provider"], **saved)
 
+def delete_motion(motion_id):
+    return motion_designer.delete_motion(motion_id)
+
 def research_character(name, work="", persona="", tier="free"):
     return planner.research_character(name, work=work, persona=persona, tier=tier)
 
@@ -79,7 +82,8 @@ TOOLS={
     "auto_rig":(auto_rig,"Automatically estimate face/arm landmarks and generate a Live2D moc3 draft for a character.",""),
     "verify_product":(verify_product,"Run offline self-test and optional model-test on a built product executable.",""),
     "generate_pet_workflow":(generate_pet_workflow,"Run the resumable end-to-end one-click desktop pet workflow (free local-first or paid API tier).",""),
-    "design_motion":(design_motion,"Generate a smooth continuous keyframe motion from a keyword and save it to 场景/motions.json.",""),
+    "design_motion":(design_motion,"Generate a smooth continuous keyframe motion from a keyword and save it to 场景/motions.json (max 10 custom special motions).",""),
+    "delete_motion":(delete_motion,"Delete a user-designed custom special motion from 场景/motions.json to free a slot.",""),
     "research_character":(research_character,"Research whether a character exists (VIP tier) and draft an editable persona/dialogue/action blueprint.",""),
     "rate_voice":(rate_voice,"Rate a generated voice line (1-5 stars) and attach tone/emotion feedback.",""),
     "transcribe_japanese":(api.recognize,"Transcribe local Japanese audio offline.",""),

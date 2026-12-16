@@ -95,6 +95,33 @@ class PipelineTest(unittest.TestCase):
             rated = lib.rate_voice("elf", startup["id"], 5, review_note="语气很自然", tone_note="句尾上扬", emotion="元气开心")
             self.assertEqual(rated["rating"], 5)
             self.assertEqual(rated["reviewNote"], "语气很自然")
+
+            # Enforce max 10 custom special motions (already have 2 from plan)
+            for kw in ("生气跺脚", "鞠躬感谢", "歪头思考", "挥舞魔杖", "伸懒腰", "点头答应", "摇头拒绝", "转圈跳舞"):
+                m = motion_designer.design_motion(kw, tier="free")["motion"]
+                motion_designer.save_motion(m, product=temp_product)
+            self.assertEqual(len(motion_designer.list_custom_motions(temp_product)), 10)
+            with self.assertRaises(ValueError):
+                extra = motion_designer.design_motion("额外第十一个动作", tier="free")["motion"]
+                motion_designer.save_motion(extra, product=temp_product)
+            # Deleting one frees a slot
+            first_id = motion_designer.list_custom_motions(temp_product)[0]["id"]
+            motion_designer.delete_motion(first_id, product=temp_product)
+            self.assertEqual(len(motion_designer.list_custom_motions(temp_product)), 9)
+
+            # Enforce single-role mode for non-魔伊 products
+            self.assertTrue(lib.is_team_enabled("魔伊"))
+            self.assertFalse(lib.is_team_enabled(temp_product))
+            with self.assertRaises(ValueError):
+                pipeline.run_workflow(
+                    product=temp_product,
+                    role="second_role",
+                    name="第二个角色",
+                    tier="free",
+                    image_path=str(sample_portrait),
+                    skip_rig=True,
+                    skip_verify=True,
+                )
         finally:
             lib.switch_product(prev_product)
             if temp_dir.exists():

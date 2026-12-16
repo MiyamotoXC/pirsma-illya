@@ -69,7 +69,7 @@ def research_character(name, work="", persona="", tier="free", allow_fallback=Tr
             '  "work": "所属作品",\n'
             '  "persona": "简明人设、性格与口癖说明（60字以内）",\n'
             '  "portrait_prompt": "英文全身正面Q版立绘提示词，白色背景，双手自然分开",\n'
-            '  "recommended_actions": ["动作关键词1", "动作关键词2", "动作关键词3"],\n'
+            '  "recommended_actions": ["特殊动作1", "特殊动作2", "特殊动作3"],  // 除基础动作（站立、走动、挥手、坐立、躺下）外，最多推荐10个特殊动作\n'
             '  "dialogue_plan": [\n'
             '    {"scene": "startup", "text": "简体中文台词", "japanese": "自然日语", "emotion": "元气开心", "toneNote": "语气节奏建议"},\n'
             '    ...共7条，覆盖 startup, tap, morning, noon, evening, goodnight, birthday\n'
@@ -82,6 +82,8 @@ def research_character(name, work="", persona="", tier="free", allow_fallback=Tr
             if s >= 0 and e > s:
                 data = json.loads(raw[s:e + 1])
                 if isinstance(data, dict) and data.get("dialogue_plan"):
+                    actions = [str(x).strip() for x in (data.get("recommended_actions") or []) if str(x).strip()]
+                    data["recommended_actions"] = actions[:motion_designer.MAX_SPECIAL_MOTIONS]
                     data["tier"] = "paid"
                     data["provider"] = "online-api"
                     data["sources"] = public_hits
@@ -166,14 +168,17 @@ def produce_from_plan(
     lib.switch_product(product)
     save_plan(role, plan)
 
-    # 1. Generate and save any recommended/custom actions from the plan
+    # 1. Generate and save up to MAX_SPECIAL_MOTIONS custom actions from the plan
     saved_motions = []
-    for kw in plan.get("recommended_actions") or []:
-        kw = str(kw).strip()
-        if kw:
-            designed = motion_designer.design_motion(kw, tier=tier, allow_fallback=True)
-            motion_designer.save_motion(designed["motion"], product=product)
-            saved_motions.append(designed["motion"]["id"])
+    raw_actions = [str(kw).strip() for kw in (plan.get("recommended_actions") or []) if str(kw).strip()]
+    if len(raw_actions) > motion_designer.MAX_SPECIAL_MOTIONS:
+        raise ValueError(
+            f"除基础动作（站立、走动、挥手、坐立、躺下）外，每个角色最多设计 {motion_designer.MAX_SPECIAL_MOTIONS} 个特殊动作（当前填写了 {len(raw_actions)} 个）。"
+        )
+    for kw in raw_actions:
+        designed = motion_designer.design_motion(kw, tier=tier, allow_fallback=True)
+        motion_designer.save_motion(designed["motion"], product=product)
+        saved_motions.append(designed["motion"]["id"])
 
     # 2. Run pipeline with custom prompt and skip default dialogue if plan provides custom lines
     custom_lines = plan.get("dialogue_plan") or []
