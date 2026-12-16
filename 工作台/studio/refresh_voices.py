@@ -193,6 +193,16 @@ def refresh(only=None):
 
 if __name__ == "__main__":
     import argparse
-    parser = argparse.ArgumentParser()
+    import os
+    parser = argparse.ArgumentParser(description="旧版 Qwen TTS 批量补生成脚本（魔伊正式版已改用 GPT-SoVITS v2）")
     parser.add_argument("--role")
-    refresh(parser.parse_args().role)
+    parser.add_argument("--force", action="store_true", help="明确确认覆盖当前产品语音（魔伊正式版请勿随意使用）")
+    args = parser.parse_args()
+    product = os.environ.get("PET_PRODUCT", "魔伊")
+    if product == "魔伊" and not args.force:
+        raise SystemExit(
+            "已拦截：魔伊正式版语音已定稿并改用本地 GPT-SoVITS v2，请勿直接用旧 Qwen TTS 覆盖。\n"
+            "如需调整魔伊语音，请参阅 工作台/GPT-SoVITS-日语训练.md 并使用 gsv_illya.py / publish_gsv.py。\n"
+            "若确实需要强制执行旧脚本，请显式追加 --force 参数。"
+        )
+    refresh(args.role)

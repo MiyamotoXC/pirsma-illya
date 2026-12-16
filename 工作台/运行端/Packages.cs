@@ -23,6 +23,8 @@ internal partial class Pet {
     static readonly string studio=Path.Combine(project,"工作台","studio");
     static readonly string productName=new DirectoryInfo(home).Name;
     readonly Dictionary<string,Package> packages=new Dictionary<string,Package>();
+    readonly Dictionary<string,int> modelRetries=new Dictionary<string,int>();
+    readonly Dictionary<string,DateTime> modelRetryAt=new Dictionary<string,DateTime>();
     sealed class LiveModel {
         public Process Process;
         public Task<byte[]> Pending;
@@ -69,10 +71,12 @@ internal partial class Pet {
 
     void OpenGallery(){OpenPath(Path.Combine(home,"素材库","图库.html"));}
     void OpenStudio(){
-        var info=new ProcessStartInfo("python.exe",
-            "\""+Path.Combine(studio,"main.py")+"\""){UseShellExecute=false,CreateNoWindow=true};
-        info.EnvironmentVariables["PET_PRODUCT"]=productName;
-        Process.Start(info);
+        try{
+            var info=new ProcessStartInfo("python.exe",
+                "\""+Path.Combine(studio,"main.py")+"\""){UseShellExecute=false,CreateNoWindow=true};
+            info.EnvironmentVariables["PET_PRODUCT"]=productName;
+            Process.Start(info);
+        }catch(Exception e){Say("无法打开工作台："+e.Message);}
     }
     void OpenPath(string path){
         try{Process.Start(new ProcessStartInfo(path){UseShellExecute=true});}
@@ -129,6 +133,8 @@ internal partial class Pet {
     }
 
     void CloseModel(){
+        modelRetries.Clear();
+        modelRetryAt.Clear();
         foreach(var actor in actors){
             CloseWorker(actor.Model);
             actor.Model=null;
@@ -141,13 +147,35 @@ internal partial class Pet {
 
     void UpdateModel(Actor actor){
         var live=actor.Model;
-        if(live==null)return;
+        string id=actor.Person!=null?actor.Person.id:null;
+        if(live==null){
+            int retryCount;
+            DateTime retryAt;
+            if(!preview && id!=null && packages.ContainsKey(id) &&
+               modelRetries.TryGetValue(id,out retryCount) && retryCount>0 && retryCount<=3 &&
+               modelRetryAt.TryGetValue(id,out retryAt) && DateTime.UtcNow>=retryAt){
+                live=actor.Model=StartModel(packages[id]);
+                if(live==null){
+                    modelRetries[id]=retryCount+1;
+                    modelRetryAt[id]=DateTime.UtcNow.AddSeconds(3);
+                    return;
+                }
+            }else return;
+        }
         var portrait=actor.Portrait;
         if(live.Pending!=null){
             if(!live.Pending.IsCompleted)return;
             if(live.Pending.Status!=TaskStatus.RanToCompletion){
-                Trace.WriteLine(live.Pending.Exception);CloseWorker(live);actor.Model=null;return;
+                Trace.WriteLine(live.Pending.Exception);CloseWorker(live);actor.Model=null;
+                if(id!=null){
+                    int retryCount;
+                    modelRetries.TryGetValue(id,out retryCount);
+                    modelRetries[id]=retryCount+1;
+                    modelRetryAt[id]=DateTime.UtcNow.AddSeconds(3);
+                }
+                return;
             }
+            if(id!=null){modelRetries.Remove(id);modelRetryAt.Remove(id);}
             int frameSize=live.PendingSize;
             if(live.Bitmap==null || live.Bitmap.PixelWidth!=frameSize)
                 live.Bitmap=new WriteableBitmap(frameSize,frameSize,96,96,PixelFormats.Pbgra32,null);

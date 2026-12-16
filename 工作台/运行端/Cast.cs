@@ -285,7 +285,9 @@ internal partial class Pet {
                 }
             });
             if(version!=voiceVersion)return;
+            var oldStream=player.Stream;
             player.Stream=new MemoryStream(clip.Data,0,clip.Length,false,true);
+            if(oldStream!=null)oldStream.Dispose();
             mouthFrames=clip.Mouth;
             player.Load();player.Play();voiceStart=DateTime.UtcNow;speakingActor=actor;
         }catch(Exception error){

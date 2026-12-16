@@ -12,6 +12,7 @@ using System.Globalization;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 
 internal partial class Pet : Window
 {
@@ -134,7 +135,7 @@ internal partial class Pet : Window
             if(!leaving)Leave();
         };
         if(production)Application.Current.SessionEnding+=delegate{exitReady=true;};
-        Closed+=delegate { alarmTick.Stop(); StopMagic(); StopBell(); if(production)ReleaseTray(); CompositionTarget.Rendering-=OnRendering; CloseModel(); StopVoice(); player.Dispose(); if(!preview && testParty==null)Save(); };
+        Closed+=delegate { alarmTick.Stop(); StopWeather(); StopMagic(); StopBell(); if(production)ReleaseTray(); CompositionTarget.Rendering-=OnRendering; CloseModel(); StopVoice(); player.Dispose(); if(!preview && testParty==null)Save(); };
         if(!preview)Loaded+=delegate{
             if(production){StartWelcome();if(testParty==null)StartClock();}
             else if(audition==null)Greet();
@@ -178,7 +179,14 @@ internal partial class Pet : Window
     void Save(){
         if(audition!=null || testingSettings)return;
         StoreGroupPositions();
-        try { Directory.CreateDirectory(Path.GetDirectoryName(settings)); File.WriteAllLines(settings,new[]{"clockTone="+toneIndex,"clockLevel="+level,"openMeteoOptIn="+(locate?1:0),"welcomeIndex="+welcomeIndex,"top="+(Topmost?1:0),"walk="+(roaming?1:0),"walkSpeed="+walkSpeed.ToString(CultureInfo.InvariantCulture),"holiday="+(holiday?1:0),"voice="+(sound?1:0),"party="+party,"zoomV2="+zoom.ToString(CultureInfo.InvariantCulture),"x="+singlePosition.X.ToString(CultureInfo.InvariantCulture),"y="+singlePosition.Y.ToString(CultureInfo.InvariantCulture),"birthdayMonth="+birthdayMonth,"birthdayDay="+birthdayDay,"birthdayGreeting="+lastBirthdayGreeting.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)}.Concat(prefs.Where(p=>p.Key.StartsWith("actor.",StringComparison.Ordinal)).Select(p=>p.Key+"="+p.Value))); }
+        try {
+            Directory.CreateDirectory(Path.GetDirectoryName(settings));
+            var lines=new[]{"clockTone="+toneIndex,"clockLevel="+level,"openMeteoOptIn="+(locate?1:0),"welcomeIndex="+welcomeIndex,"top="+(Topmost?1:0),"walk="+(roaming?1:0),"walkSpeed="+walkSpeed.ToString(CultureInfo.InvariantCulture),"holiday="+(holiday?1:0),"voice="+(sound?1:0),"party="+party,"zoomV2="+zoom.ToString(CultureInfo.InvariantCulture),"x="+singlePosition.X.ToString(CultureInfo.InvariantCulture),"y="+singlePosition.Y.ToString(CultureInfo.InvariantCulture),"birthdayMonth="+birthdayMonth,"birthdayDay="+birthdayDay,"birthdayGreeting="+lastBirthdayGreeting.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)}.Concat(prefs.Where(p=>p.Key.StartsWith("actor.",StringComparison.Ordinal)).Select(p=>p.Key+"="+p.Value));
+            string tmp=settings+".tmp";
+            File.WriteAllLines(tmp,lines);
+            if(File.Exists(settings))File.Replace(tmp,settings,null);
+            else File.Move(tmp,settings);
+        }
         catch(IOException){SaveStatus(false);return;} catch(UnauthorizedAccessException){SaveStatus(false);return;}
         SaveStatus(true);
     }
@@ -284,20 +292,38 @@ internal partial class Pet : Window
         Guid draft;
         if(demo && !Guid.TryParseExact(args[3],"N",out draft))return 1;
         string testParty=testModel?(args.Length==2?args[1]:"illya"):testTeam || frames?"illya+kuro+miyu":null;
-        Pet pet;
-        if(demo)testParty=args[1];
-        try {pet=new Pet(test,testParty,demo?args[2]:null,demo?args[3]:null);}
-        catch(InvalidDataException e){
-            if(!test && testParty==null)MessageBox.Show(e.Message,"自定义桌宠");
-            return 1;
+        bool interactive=!test && !testModel && !testTeam && !frames && !demo;
+        Mutex instanceLock=null;
+        if(interactive){
+            bool created;
+            instanceLock=new Mutex(true,"Local\\CustomDesktopPet-"+productName,out created);
+            if(!created){
+                instanceLock.Dispose();
+                MessageBox.Show(productName+" 桌宠已在运行中，可在系统托盘（右下角）找到它。","自定义桌宠",MessageBoxButton.OK,MessageBoxImage.Information);
+                return 0;
+            }
         }
-        if(test)return pet.CheckCast()?0:1;
-        if(testModel)return pet.CheckModel(testParty)?0:1;
-        if(testTeam)return pet.CheckTeamModels()?0:1;
-        if(frames)return pet.CheckFrames(app);
-        if(args.Length==1 && args[0]=="--illya")pet.SetParty("illya");
-        int result=app.Run(pet);
-        if(pet.restart)Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location){UseShellExecute=true});
-        return result;
+        try{
+            Pet pet;
+            if(demo)testParty=args[1];
+            try {pet=new Pet(test,testParty,demo?args[2]:null,demo?args[3]:null);}
+            catch(InvalidDataException e){
+                if(!test && testParty==null)MessageBox.Show(e.Message,"自定义桌宠");
+                return 1;
+            }
+            if(test)return pet.CheckCast()?0:1;
+            if(testModel)return pet.CheckModel(testParty)?0:1;
+            if(testTeam)return pet.CheckTeamModels()?0:1;
+            if(frames)return pet.CheckFrames(app);
+            if(args.Length==1 && args[0]=="--illya")pet.SetParty("illya");
+            int result=app.Run(pet);
+            if(pet.restart){
+                if(instanceLock!=null){try{instanceLock.ReleaseMutex();}catch(ApplicationException){} instanceLock.Dispose(); instanceLock=null;}
+                Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location){UseShellExecute=true});
+            }
+            return result;
+        }finally{
+            if(instanceLock!=null){try{instanceLock.ReleaseMutex();}catch(ApplicationException){} instanceLock.Dispose();}
+        }
     }
 }
