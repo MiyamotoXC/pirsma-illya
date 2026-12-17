@@ -130,6 +130,7 @@ def _get_state(role=""):
         userTitle=d.get("userTitle") or voice_templates.infer_user_title(d.get("name", ""), d.get("work", ""), d.get("persona", ""))[0],
         portraitRel=portrait_rel,
         portraitPath=portrait_abs,
+        artHistory=lib.list_art_history(rid),
         hasModel=bool(d.get("model")),
         published=bool(lib.read(lib.PACKS / "active.json")) if (lib.PACKS / "active.json").is_file() else False,
         images=images,
@@ -277,6 +278,7 @@ def handle(req):
             raise ValueError("请先选择要设定的形象图片")
         is_chibi = bool(req.get("chibiReady", False))
         lib.update(role, image=rel, model="", chibiReady=is_chibi)
+        lib.record_art_history(role, rel, mode="chibi" if is_chibi else "saved", note="已保存为正式形象")
         return _get_state(role)
 
     if action == "extract_character":
@@ -284,7 +286,9 @@ def handle(req):
         if not rel:
             raise ValueError("请先上传或选择一张图片")
         commit = bool(req.get("commit", False))
+        lib.record_art_history(role, rel, mode="raw", note="提取前原图")
         out = lib.extract_portrait(role, rel)
+        lib.record_art_history(role, out, mode="extracted", note="智能提取透明形象")
         if commit:
             lib.update(role, image=out, model="", chibiReady=False)
         return dict(file=out, path=str(lib.inside(lib.ROOT, out)), state=_get_state(role))
@@ -294,24 +298,37 @@ def handle(req):
         if not rel:
             raise ValueError("请先上传或选择一张参考立绘")
         commit = bool(req.get("commit", False))
+        lib.record_art_history(role, rel, mode="raw", note="转 Q 版前原图")
         out = api.stylize_chibi(
             role, rel, name=str(req.get("name", "")).strip(),
             extra_prompt=str(req.get("prompt", "")).strip(), commit=commit,
         )
+        lib.record_art_history(role, out, mode="chibi", note="魔伊标准 Q 版形象")
         return dict(file=out, path=str(lib.inside(lib.ROOT, out)), state=_get_state(role))
 
     if action == "edit_image_by_text":
         rel = str(req.get("file", "")).strip() or lib.draft(role).get("image", "")
         if not rel:
             raise ValueError("请先上传或选择一张参考图片")
+        inst = str(req.get("instruction", "")).strip()
+        chibi = bool(req.get("chibi", True))
+        lib.record_art_history(role, rel, mode="raw", note="修改前版本")
         out = api.edit_image_by_text(
             role, rel,
-            instruction=str(req.get("instruction", "")).strip(),
+            instruction=inst,
             name=str(req.get("name", "")).strip(),
-            chibi=bool(req.get("chibi", True)),
+            chibi=chibi,
             commit=bool(req.get("commit", False)),
         )
+        lib.record_art_history(role, out, mode="chibi" if chibi else "edited", note="文字改图：" + inst[:20])
         return dict(file=out, path=str(lib.inside(lib.ROOT, out)), state=_get_state(role))
+
+    if action == "list_art_history":
+        return dict(history=lib.list_art_history(role))
+
+    if action == "delete_art_history":
+        hid = str(req.get("id", "")).strip()
+        return dict(history=lib.delete_art_history(role, hid), state=_get_state(role))
 
     if action == "delete_images":
         files = req.get("files") or []

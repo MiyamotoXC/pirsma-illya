@@ -329,6 +329,64 @@ def rate_voice(role, line_id, rating, review_note="", tone_note=None, emotion=No
         return target
 
 
+def art_history_file(role):
+    return DRAFTS / (role_id(role) + ".art_history.json")
+
+
+def record_art_history(role, rel_file, mode="raw", note=""):
+    """记录一次形象生成或保存快照，便于随时撤销还原与查看历史版本。"""
+    import time
+    rel = str(rel_file or "").replace("\\", "/").strip()
+    if not rel:
+        return []
+    full = inside(ROOT, rel)
+    if not full.is_file():
+        return []
+    with lock():
+        path = art_history_file(role)
+        rows = read(path) if path.is_file() else []
+        if rows and rows[0].get("file") == rel and rows[0].get("mode") == mode:
+            return rows
+        entry = dict(
+            id=uuid.uuid4().hex[:10],
+            file=rel,
+            mode=mode or "raw",
+            note=(note or "").strip()[:48],
+            time=time.strftime("%m-%d %H:%M:%S"),
+        )
+        rows = [entry] + rows
+        rows = rows[:40]
+        write(path, rows)
+        return rows
+
+
+def list_art_history(role):
+    """返回本角色有效存在的历史形象版本列表（按最新在前排序）。"""
+    path = art_history_file(role)
+    rows = read(path) if path.is_file() else []
+    valid = []
+    for row in rows:
+        rel = str(row.get("file", "")).replace("\\", "/")
+        try:
+            full = inside(ROOT, rel)
+        except Exception:
+            continue
+        if full.is_file():
+            valid.append(dict(row, path=str(full), name=full.name))
+    return valid
+
+
+def delete_art_history(role, entry_id):
+    """从历史版本记录中移除指定条目（不强制删图，保留素材库控制权）。"""
+    with lock():
+        path = art_history_file(role)
+        if not path.is_file():
+            return []
+        rows = [r for r in read(path) if r.get("id") != entry_id]
+        write(path, rows)
+        return list_art_history(role)
+
+
 def delete_pictures(files):
     """批量从本作品素材库删除指定图片，并同步清理草稿中失效的引用。"""
     targets = {str(f).replace("\\", "/").strip() for f in (files or []) if str(f).strip()}

@@ -63,6 +63,8 @@ internal sealed class StudioApp {
     readonly List<Dictionary<string, object>> knownCharacters = new List<Dictionary<string, object>>();
     readonly List<Dictionary<string, object>> suggestItems = new List<Dictionary<string, object>>();
     readonly List<Dictionary<string, object>> candidateItems = new List<Dictionary<string, object>>();
+    readonly List<Dictionary<string, object>> artHistoryItems = new List<Dictionary<string, object>>();
+    readonly Stack<Tuple<string, string, string>> artUndoStack = new Stack<Tuple<string, string, string>>();
     readonly HashSet<string> selectedCandidateUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, Border> candidateCardBorders = new Dictionary<string, Border>(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, Border> candidateCheckBadges = new Dictionary<string, Border>(StringComparer.OrdinalIgnoreCase);
@@ -489,12 +491,22 @@ internal sealed class StudioApp {
             });
         };
 
-        // 重置回原图
+        // 撤销还原（按历史栈逐步回退，直至最初原图）
         Part<Button>("resetArtBtn").Click += (s, e) => {
-            if (string.IsNullOrEmpty(artOriginFile) || !File.Exists(artOriginPath)) return;
-            SetArtPreview(artOriginFile, artOriginPath, "raw", false);
-            SetStatus("已重置为原图预览");
+            if (artUndoStack.Count > 0) {
+                var prev = artUndoStack.Pop();
+                SetArtPreview(prev.Item1, prev.Item2, prev.Item3, false, false);
+                SetStatus("已撤销还原到上一版本");
+                return;
+            }
+            if (!string.IsNullOrEmpty(artOriginFile) && File.Exists(artOriginPath)) {
+                SetArtPreview(artOriginFile, artOriginPath, "raw", false, false);
+                SetStatus("已还原为原图预览");
+            }
         };
+
+        // 查看历史版本弹窗
+        Part<Button>("artHistoryBtn").Click += (s, e) => OpenArtHistoryDialog();
 
         // 第四步：保存桌宠形象（带保存确认弹窗）
         Part<Button>("applyArtBtn").Click += (s, e) => {
@@ -1137,6 +1149,10 @@ internal sealed class StudioApp {
             ApplyStudioThemePreview(curTheme);
             ShowIconPreview(Str(data, "iconPath"));
 
+            // 形象历史版本缓存
+            artHistoryItems.Clear();
+            foreach (Dictionary<string, object> h in ListObj(data, "artHistory")) artHistoryItems.Add(h);
+
             // 形象列表
             imageItems.Clear();
             var iList = Part<ListBox>("imageList");
@@ -1219,11 +1235,16 @@ internal sealed class StudioApp {
         return "raw";
     }
 
-    void SetArtPreview(string rel, string fullPath, string mode, bool updateOrigin) {
+    void SetArtPreview(string rel, string fullPath, string mode, bool updateOrigin, bool pushUndo = true) {
+        if (pushUndo && !updateOrigin && !string.IsNullOrEmpty(artStageFile) && !string.IsNullOrEmpty(artStagePath) &&
+            !string.Equals(artStageFile, rel, StringComparison.OrdinalIgnoreCase) && File.Exists(artStagePath)) {
+            artUndoStack.Push(Tuple.Create(artStageFile, artStagePath, artStageMode));
+        }
         artStageFile = rel ?? "";
         artStagePath = fullPath ?? "";
         artStageMode = mode ?? "raw";
         if (updateOrigin) {
+            artUndoStack.Clear();
             artOriginFile = artStageFile;
             artOriginPath = artStagePath;
         }
@@ -1253,8 +1274,122 @@ internal sealed class StudioApp {
                 badgeText.Foreground = (Brush)conv.ConvertFromString("#6D4B74");
             }
         }
-        bool canReset = !string.IsNullOrEmpty(artOriginFile) && !string.IsNullOrEmpty(artStageFile) && artOriginFile != artStageFile && File.Exists(artOriginPath);
+        bool canReset = artUndoStack.Count > 0 || (!string.IsNullOrEmpty(artOriginFile) && !string.IsNullOrEmpty(artStageFile) && artOriginFile != artStageFile && File.Exists(artOriginPath));
         Part<Button>("resetArtBtn").IsEnabled = canReset;
+    }
+
+    void OpenArtHistoryDialog() {
+        var dlg = new Window {
+            Title = "历史版本", Width = 520, Height = 500,
+            WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = win,
+            FontFamily = new FontFamily("Microsoft YaHei UI"), FontSize = 13, Foreground = new SolidColorBrush(Color.FromRgb(57, 45, 75))
+        };
+
+        var root = new DockPanel { Margin = new Thickness(20, 18, 20, 18) };
+        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
+        DockPanel.SetDock(head, Dock.Top);
+        var closeBtn = new Button { Content = "×", Padding = new Thickness(0), Width = 28, Height = 28, FontSize = 17 };
+        DockPanel.SetDock(closeBtn, Dock.Right);
+        closeBtn.Click += (o, e) => dlg.Close();
+        head.Children.Add(closeBtn);
+        head.Children.Add(new TextBlock { Text = "形象历史版本（点击可随时还原预览）", FontSize = 16, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
+        root.Children.Add(head);
+
+        var listStack = new StackPanel();
+        var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = listStack };
+        root.Children.Add(scroll);
+
+        // 若尚未有历史记录，自动展示当前素材库中已有的图片作为可还原版本
+        var displayRows = new List<Dictionary<string, object>>(artHistoryItems);
+        if (displayRows.Count == 0) {
+            foreach (var im in imageItems) {
+                displayRows.Add(new Dictionary<string, object> {
+                    { "id", "" },
+                    { "file", Str(im, "file") },
+                    { "path", Str(im, "path") },
+                    { "mode", GuessArtMode(Str(im, "name")) },
+                    { "note", Str(im, "name") },
+                    { "time", "本地素材" },
+                });
+            }
+        }
+
+        if (displayRows.Count == 0) {
+            listStack.Children.Add(new TextBlock { Text = "暂无历史版本，生成或提取形象后会自动记录在这里。", Foreground = new SolidColorBrush(Color.FromRgb(145, 125, 155)), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 60, 0, 0) });
+        } else {
+            var conv = new BrushConverter();
+            foreach (var row in displayRows) {
+                string hid = Str(row, "id");
+                string rFile = Str(row, "file");
+                string rPath = Str(row, "path");
+                string rMode = Str(row, "mode");
+                string rNote = Str(row, "note");
+                string rTime = Str(row, "time");
+                if (!File.Exists(rPath)) continue;
+
+                var cardGrid = new Grid();
+                cardGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(68) });
+                cardGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                cardGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var thumbBorder = new Border {
+                    Width = 58, Height = 70, CornerRadius = new CornerRadius(9),
+                    Background = new SolidColorBrush(Color.FromRgb(250, 244, 250)),
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(235, 222, 236)), BorderThickness = new Thickness(1),
+                    Child = new Image { Source = LoadBitmap(rPath), Stretch = Stretch.Uniform, Margin = new Thickness(3) }
+                };
+                Grid.SetColumn(thumbBorder, 0);
+                cardGrid.Children.Add(thumbBorder);
+
+                var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 8, 0) };
+                var topLine = new StackPanel { Orientation = Orientation.Horizontal };
+                string modeTag = rMode == "chibi" ? "Q 版" : (rMode == "edited" ? "AI 修改" : (rMode == "extracted" ? "已提取" : (rMode == "saved" ? "已保存" : "原图")));
+                topLine.Children.Add(new Border {
+                    CornerRadius = new CornerRadius(6), Padding = new Thickness(6, 1, 6, 1), Margin = new Thickness(0, 0, 8, 0),
+                    Background = (Brush)conv.ConvertFromString(rMode == "chibi" ? "#FCE3EE" : (rMode == "extracted" ? "#DFF5EA" : "#EFE6F2")),
+                    Child = new TextBlock { Text = modeTag, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = (Brush)conv.ConvertFromString(rMode == "chibi" ? "#B62E6C" : (rMode == "extracted" ? "#1D7A52" : "#6D4B74")) }
+                });
+                topLine.Children.Add(new TextBlock { Text = rTime, FontSize = 11, Foreground = new SolidColorBrush(Color.FromRgb(145, 125, 155)), VerticalAlignment = VerticalAlignment.Center });
+                info.Children.Add(topLine);
+                info.Children.Add(new TextBlock { Text = string.IsNullOrEmpty(rNote) ? Path.GetFileName(rPath) : rNote, FontSize = 12.5, Margin = new Thickness(0, 5, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
+                Grid.SetColumn(info, 1);
+                cardGrid.Children.Add(info);
+
+                var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                var restoreBtn = new Button { Content = "还原预览", Style = (Style)win.FindResource("PrimaryBtn"), Padding = new Thickness(10, 5, 10, 5), FontSize = 12 };
+                restoreBtn.Click += (o, e) => {
+                    SetArtPreview(rFile, rPath, rMode == "saved" ? GuessArtMode(Path.GetFileName(rPath)) : rMode, false);
+                    SetStatus("已还原历史版本到左侧实时预览，点击「4 保存桌宠形象」即可正式生效");
+                    dlg.Close();
+                };
+                actions.Children.Add(restoreBtn);
+                if (!string.IsNullOrEmpty(hid)) {
+                    var delBtn = new Button { Content = "移除", Style = (Style)win.FindResource("GhostDangerBtn"), Margin = new Thickness(6, 0, 0, 0) };
+                    delBtn.Click += (o, e) => {
+                        RunAction("移除历史记录...", new Dictionary<string, object> {
+                            { "action", "delete_art_history" }, { "product", currentProduct }, { "role", currentRole }, { "id", hid },
+                        }, res => { ApplyState(res["state"] as Dictionary<string, object>); dlg.Close(); OpenArtHistoryDialog(); });
+                    };
+                    actions.Children.Add(delBtn);
+                }
+                Grid.SetColumn(actions, 2);
+                cardGrid.Children.Add(actions);
+
+                listStack.Children.Add(new Border {
+                    CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(Color.FromRgb(252, 250, 254)),
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(235, 227, 240)), BorderThickness = new Thickness(1),
+                    Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 0, 0, 8), Child = cardGrid
+                });
+            }
+        }
+
+        dlg.Content = new Border {
+            Margin = new Thickness(12), CornerRadius = new CornerRadius(18), Background = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.FromRgb(229, 214, 229)), BorderThickness = new Thickness(1), Child = root,
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 18, ShadowDepth = 3, Opacity = 0.28 }
+        };
+        dlg.ShowDialog();
     }
 
     void SelectImageByRel(string rel) {
