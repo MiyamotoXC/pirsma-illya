@@ -217,9 +217,13 @@ def handle(req):
             lib.auto_rig(role)
         if not lib.draft(role).get("lines"):
             with tempfile.TemporaryDirectory() as td:
-                wav = Path(td) / "startup.wav"
-                pipeline._make_placeholder_wav(wav)
-                lib.add_voice(role, wav, f"你好呀，我是{name}！", scene="startup", japanese="こんにちは！", origin="默认提示音")
+                for idx, (sc, zh, jp) in enumerate((
+                    ("startup", f"你好呀，我是{name}！", "こんにちは！"),
+                    ("tap", f"嗯？找{name}有什么事吗？", "ん？何か用かな？"),
+                )):
+                    wav = Path(td) / f"{sc}.wav"
+                    pipeline._make_placeholder_wav(wav, freq=520.0 + idx * 60.0)
+                    lib.add_voice(role, wav, zh, scene=sc, japanese=jp, origin="默认提示音")
         version = lib.publish(role)
         return dict(version=version, exePath=str(lib.BASE / "桌宠.exe"), state=_get_state(role))
 
