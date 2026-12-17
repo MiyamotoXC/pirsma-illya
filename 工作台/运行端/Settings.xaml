@@ -60,7 +60,7 @@
   <Border.Effect><DropShadowEffect Color="#473051" BlurRadius="19" ShadowDepth="3" Opacity=".3"/></Border.Effect>
   <Grid>
    <Grid.ColumnDefinitions><ColumnDefinition Width="202"/><ColumnDefinition/></Grid.ColumnDefinitions>
-   <Border CornerRadius="21,0,0,21">
+   <Border x:Name="sidebarBg" CornerRadius="21,0,0,21">
     <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint=".5,1"><GradientStop Color="#FFE5EF" Offset="0"/><GradientStop Color="#F6ECFA" Offset=".54"/><GradientStop Color="#E9E5FF" Offset="1"/></LinearGradientBrush></Border.Background>
     <Grid Margin="15,0">
      <Grid.RowDefinitions><RowDefinition Height="104"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>

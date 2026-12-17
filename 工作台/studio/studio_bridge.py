@@ -103,10 +103,14 @@ def _get_state(role=""):
     cfg = online.settings()
     st = online.status()
 
+    icon_file = lib.BASE / "桌宠.ico"
     return dict(
         product=lib.BASE.name,
         productDir=str(lib.BASE),
         exePath=str(lib.BASE / "桌宠.exe"),
+        iconPath=str(icon_file) if icon_file.is_file() else "",
+        theme=lib.get_theme(),
+        themes=lib.THEMES,
         products=_list_products(),
         knownCharacters=[
             dict(name=nm, work=wk, aliases=al, persona=ps, source="常用角色")
@@ -369,6 +373,20 @@ def handle(req):
         items = lib.read(target) if target.is_file() else lib.read(lib.STUDIO / "motions.json")
         motion_editor.preview_motion(role, mid, items)
         return dict(ok=True)
+
+    if action == "save_theme":
+        lib.save_theme(str(req.get("themeId", "")).strip())
+        return _get_state(role)
+
+    if action == "set_product_icon":
+        src = str(req.get("imagePath", "")).strip()
+        if not src:
+            d = lib.draft(role)
+            if not d.get("image"):
+                raise ValueError("当前角色尚无立绘，请先上传图片")
+            src = str(lib.inside(lib.ROOT, d["image"]))
+        res = lib.set_product_icon(src)
+        return dict(result=res, state=_get_state(role))
 
     if action == "save_online":
         online.save(

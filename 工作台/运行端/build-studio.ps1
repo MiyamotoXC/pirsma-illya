@@ -1,6 +1,6 @@
 ﻿param(
-    [string]$Output = '..\..\星光工房.exe',
-    [string]$Icon = '..\..\产品\魔伊\桌宠.ico',
+    [string]$Output = '..\..\万理一空的魔术工坊.exe',
+    [string]$Icon = '',
     [switch]$UserEdition
 )
 $ErrorActionPreference = 'Stop'

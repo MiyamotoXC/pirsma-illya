@@ -195,6 +195,7 @@ internal partial class Pet {
                 w.Top=area.Bottom-w.ActualHeight;
         };
         SetAppPortrait(Part<ImageBrush>(w,"portrait"));
+        Part<Border>(w,"banner").Background=ThemeGradient(new Point(1,.45));
         Part<Border>(w,"banner").MouseLeftButtonDown+=delegate(object s,MouseButtonEventArgs e){
             if(e.LeftButton==MouseButtonState.Pressed)w.DragMove();
         };

@@ -68,6 +68,8 @@ internal partial class Pet {
             w.Width=SystemParameters.WorkArea.Width;
         }
         Pref<TextBlock>("brandText").Text=productName;
+        Pref<Border>("sidebarBg").Background=ThemeGradient(new Point(.5,1));
+        Pref<Border>("hero").Background=ThemeGradient(new Point(1,.45));
         SetAppPortrait(Pref<ImageBrush>("avatar"));
         foreach(string key in new[]{"brand","titleBar"}){
             Pref<DockPanel>(key).MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs args){

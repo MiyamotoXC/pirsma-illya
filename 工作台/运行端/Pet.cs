@@ -20,6 +20,45 @@ internal partial class Pet : Window
     readonly string settings = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), productName=="魔伊"?"IllyaPet":Path.Combine("CustomDesktopPet",productName), "settings.txt");
     readonly TextBlock message = new TextBlock();
     readonly Border bubble = new Border();
+    sealed class ProductTheme {
+        public string accent {get;set;}
+        public string accent2 {get;set;}
+        public string grad1 {get;set;}
+        public string grad2 {get;set;}
+        public string grad3 {get;set;}
+        public string bubbleBg {get;set;}
+        public string bubbleBorder {get;set;}
+        public string text {get;set;}
+    }
+    ProductTheme theme;
+    static Color ParseColor(string hex,Color fallback){
+        try{return (Color)ColorConverter.ConvertFromString(hex);}catch(Exception){return fallback;}
+    }
+    void LoadTheme(){
+        theme=new ProductTheme{accent="#C83A77",accent2="#9752B2",grad1="#FFE5EF",grad2="#F6ECFA",grad3="#E9E5FF",bubbleBg="#FFF8FB",bubbleBorder="#DEABC2",text="#5E354E"};
+        string file=Path.Combine(home,"场景","theme.json");
+        if(!File.Exists(file))return;
+        try{
+            var t=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<ProductTheme>(File.ReadAllText(file));
+            if(t!=null){
+                if(!String.IsNullOrEmpty(t.accent))theme.accent=t.accent;
+                if(!String.IsNullOrEmpty(t.accent2))theme.accent2=t.accent2;
+                if(!String.IsNullOrEmpty(t.grad1))theme.grad1=t.grad1;
+                if(!String.IsNullOrEmpty(t.grad2))theme.grad2=t.grad2;
+                if(!String.IsNullOrEmpty(t.grad3))theme.grad3=t.grad3;
+                if(!String.IsNullOrEmpty(t.bubbleBg))theme.bubbleBg=t.bubbleBg;
+                if(!String.IsNullOrEmpty(t.bubbleBorder))theme.bubbleBorder=t.bubbleBorder;
+                if(!String.IsNullOrEmpty(t.text))theme.text=t.text;
+            }
+        }catch(Exception){}
+    }
+    LinearGradientBrush ThemeGradient(Point end){
+        var b=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=end};
+        b.GradientStops.Add(new GradientStop(ParseColor(theme.grad1,Color.FromRgb(255,229,239)),0));
+        b.GradientStops.Add(new GradientStop(ParseColor(theme.grad2,Color.FromRgb(246,236,250)),0.54));
+        b.GradientStops.Add(new GradientStop(ParseColor(theme.grad3,Color.FromRgb(233,229,255)),1));
+        return b;
+    }
     readonly Stopwatch frameClock = Stopwatch.StartNew();
     double lastFrame;
     double nextFrame;
@@ -69,13 +108,14 @@ internal partial class Pet : Window
         WindowStartupLocation=WindowStartupLocation.Manual;
         Rect area=SystemParameters.WorkArea;
         Left=Number("x",area.Right-Width-32); Top=Number("y",area.Bottom-Height-18); Clamp();
+        LoadTheme();
         Content=stage;
         UseLayoutRounding=true;
         bubble.Width=196; bubble.CornerRadius=new CornerRadius(12); bubble.Padding=new Thickness(11,7,11,7);
-        bubble.Background=new SolidColorBrush(Color.FromRgb(255,248,251)); bubble.BorderThickness=new Thickness(1);
-        bubble.BorderBrush=new SolidColorBrush(Color.FromRgb(222,171,194)); bubble.Child=message;
+        bubble.Background=new SolidColorBrush(ParseColor(theme.bubbleBg,Color.FromRgb(255,248,251))); bubble.BorderThickness=new Thickness(1);
+        bubble.BorderBrush=new SolidColorBrush(ParseColor(theme.bubbleBorder,Color.FromRgb(222,171,194))); bubble.Child=message;
         message.FontFamily=new FontFamily("Microsoft YaHei UI"); message.FontSize=13; message.TextWrapping=TextWrapping.Wrap;
-        message.Foreground=new SolidColorBrush(Color.FromRgb(94,53,78)); Canvas.SetLeft(bubble,12); Canvas.SetTop(bubble,8); stage.Children.Add(bubble);
+        message.Foreground=new SolidColorBrush(ParseColor(theme.text,Color.FromRgb(94,53,78))); Canvas.SetLeft(bubble,12); Canvas.SetTop(bubble,8); stage.Children.Add(bubble);
         ContextMenu menu=new ContextMenu(); ContextMenu=menu;
         LoadCast(testParty);
         LoadWelcomes();

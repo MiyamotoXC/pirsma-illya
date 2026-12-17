@@ -70,6 +70,76 @@ def write(path, data):
         tmp.unlink(missing_ok=True)
 
 
+THEMES = [
+    dict(id="starlight", label="星光樱粉", accent="#C83A77", accent2="#9752B2", grad1="#FFE5EF", grad2="#F6ECFA", grad3="#E9E5FF", bubbleBg="#FFF8FB", bubbleBorder="#DEABC2", text="#5E354E"),
+    dict(id="silver", label="月白银霜", accent="#566988", accent2="#7C8EA8", grad1="#F1F4FA", grad2="#F7F8FC", grad3="#EAEFF7", bubbleBg="#FAFBFD", bubbleBorder="#C5D0E0", text="#2E3C50"),
+    dict(id="azure", label="苍穹蔚蓝", accent="#2B78C5", accent2="#4D66D0", grad1="#E1F1FF", grad2="#EEF5FF", grad3="#E4EAFF", bubbleBg="#F5FAFF", bubbleBorder="#A8CBEB", text="#224468"),
+    dict(id="violet", label="夜空紫罗兰", accent="#7645BA", accent2="#A04CA8", grad1="#EFE4FF", grad2="#F5EEFF", grad3="#E6E7FF", bubbleBg="#FAF7FF", bubbleBorder="#CBB7E8", text="#3E2763"),
+    dict(id="forest", label="森绿翡翠", accent="#258963", accent2="#34948C", grad1="#E2F7EE", grad2="#EFFBF6", grad3="#E4F4F2", bubbleBg="#F4FCF8", bubbleBorder="#A7D8C4", text="#1E4D3B"),
+    dict(id="amber", label="绯红琥珀", accent="#C8552E", accent2="#D98324", grad1="#FFF0E2", grad2="#FFF6EE", grad3="#FDE9E2", bubbleBg="#FFF9F5", bubbleBorder="#E7BFB0", text="#5E3022"),
+]
+
+BASIC_MOTION_IDS_DEFAULT = {"walk", "wave", "sit", "sideLay"}
+
+
+def get_theme():
+    """读取当前作品独立主题配置，默认星光樱粉。"""
+    path = BASE / "场景/theme.json"
+    if path.is_file():
+        data = read(path)
+        if isinstance(data, dict) and data.get("id"):
+            return data
+    return dict(THEMES[0])
+
+
+def save_theme(theme_id):
+    """保存当前作品的独立主题风格到 场景/theme.json。"""
+    matched = next((t for t in THEMES if t["id"] == theme_id), None)
+    if matched is None:
+        raise ValueError("未知的主题风格：" + str(theme_id))
+    write(BASE / "场景/theme.json", matched)
+    return matched
+
+
+def set_product_icon(image_path):
+    """将指定图片转换为多分辨率 桌宠.ico 并重新编译当前作品的 桌宠.exe 嵌入图标。"""
+    from PIL import Image, ImageOps
+    src = Path(image_path).resolve()
+    if not src.is_file():
+        raise FileNotFoundError(src)
+    ico_path = BASE / "桌宠.ico"
+    if src.suffix.lower() == ".ico":
+        shutil.copyfile(src, ico_path)
+    else:
+        with Image.open(src) as raw:
+            im = raw.convert("RGBA")
+        bbox = im.getbbox()
+        if bbox:
+            im = im.crop(bbox)
+        w, h = im.size
+        # 人物全身竖图自动取上方头像区域裁切为正方形，避免图标中人物过小
+        if h > w * 1.2:
+            side = min(w, int(h * 0.55))
+            left = (w - side) // 2
+            im = im.crop((left, 0, left + side, side))
+        else:
+            im = ImageOps.pad(im, (max(w, h), max(w, h)), color=(0, 0, 0, 0))
+        im = im.resize((256, 256), Image.Resampling.LANCZOS)
+        im.save(ico_path, format="ICO", sizes=[(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)])
+
+    # 重新编译当前作品的 桌宠.exe 以嵌入新图标
+    exe_path = (BASE / "桌宠.exe").resolve()
+    proc = subprocess.run(
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(WORKBENCH / "运行端/build.ps1"), "-Output", str(exe_path)],
+        capture_output=True, text=True, encoding="utf8", errors="replace",
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        timeout=60,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError((proc.stderr or proc.stdout).strip()[-400:] or "重新编译桌宠图标失败（请先关闭正在运行的该桌宠）")
+    return dict(icon=str(ico_path), exe=str(exe_path))
+
+
 def create_product(name):
     path = product_path(name)
     with tempfile.TemporaryDirectory(dir=PRODUCTS) as work:
@@ -84,6 +154,10 @@ def create_product(name):
         write(stage / "角色包/active.json", {})
         (stage / "制作草稿").mkdir()
         (stage / "场景").mkdir()
+        # 新建自定义作品默认仅带通用基础动作（走动、挥手、坐立、躺下 + 默认站立），不混入魔伊专属特殊动作
+        base_motions = [m for m in read(STUDIO / "motions.json") if m.get("id") in BASIC_MOTION_IDS_DEFAULT]
+        write(stage / "场景/motions.json", base_motions)
+        write(stage / "场景/theme.json", THEMES[0])
         shutil.copyfile(WORKBENCH / "运行端/桌宠.exe", stage / "桌宠.exe")
         if path.exists():
             raise ValueError("产品名称已存在")

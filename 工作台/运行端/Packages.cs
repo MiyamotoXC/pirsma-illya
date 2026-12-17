@@ -72,13 +72,11 @@ internal partial class Pet {
     void OpenGallery(){OpenPath(Path.Combine(home,"素材库","图库.html"));}
     void OpenStudio(){
         try{
-            string app=Path.Combine(project,"星光工房.exe");
-            ProcessStartInfo info=File.Exists(app)
-                ? new ProcessStartInfo(app){UseShellExecute=false,CreateNoWindow=true}
-                : new ProcessStartInfo("pythonw.exe","\""+Path.Combine(studio,"main.py")+"\""){UseShellExecute=false,CreateNoWindow=true};
+            string app=Path.Combine(project,"万理一空的魔术工坊.exe");
+            ProcessStartInfo info=new ProcessStartInfo(app){UseShellExecute=false,CreateNoWindow=true};
             info.EnvironmentVariables["PET_PRODUCT"]=productName;
             Process.Start(info);
-        }catch(Exception e){Say("无法打开工作台："+e.Message);}
+        }catch(Exception e){Say("无法打开工坊："+e.Message);}
     }
     void OpenPath(string path){
         try{Process.Start(new ProcessStartInfo(path){UseShellExecute=true});}

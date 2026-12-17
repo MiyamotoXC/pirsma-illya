@@ -57,6 +57,7 @@ internal sealed class StudioApp {
     readonly List<Dictionary<string, object>> lineItems = new List<Dictionary<string, object>>();
     readonly List<Dictionary<string, object>> motionItems = new List<Dictionary<string, object>>();
     readonly List<Dictionary<string, object>> roleItems = new List<Dictionary<string, object>>();
+    readonly List<Dictionary<string, object>> themeItems = new List<Dictionary<string, object>>();
     readonly List<Dictionary<string, object>> knownCharacters = new List<Dictionary<string, object>>();
     readonly List<Dictionary<string, object>> suggestItems = new List<Dictionary<string, object>>();
     readonly DispatcherTimer suggestTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
@@ -251,6 +252,29 @@ internal sealed class StudioApp {
                     Info("桌宠已发布完成，点击左侧「启动桌宠」即可使用。");
                 }
             });
+        };
+
+        // 作品主题与图标定制
+        Part<ComboBox>("themeBox").SelectionChanged += (s, e) => {
+            if (syncingUi) return;
+            int idx = Part<ComboBox>("themeBox").SelectedIndex;
+            if (idx < 0 || idx >= themeItems.Count) return;
+            string tid = Str(themeItems[idx], "id");
+            RunAction("正在切换作品主题...", new Dictionary<string, object> {
+                { "action", "save_theme" }, { "product", currentProduct }, { "role", currentRole }, { "themeId", tid },
+            }, data => { ApplyState(data); SetStatus("主题风格已保存（重启该桌宠立即生效）"); });
+        };
+        Part<Button>("pickIconBtn").Click += (s, e) => {
+            var dlg = new OpenFileDialog { Filter = "图标或图片|*.ico;*.png;*.jpg;*.jpeg;*.webp" };
+            if (dlg.ShowDialog(win) != true) return;
+            RunAction("正在生成并嵌入作品图标...", new Dictionary<string, object> {
+                { "action", "set_product_icon" }, { "product", currentProduct }, { "role", currentRole }, { "imagePath", dlg.FileName },
+            }, res => { ApplyState(res["state"] as Dictionary<string, object>); SetStatus("已更新该作品的桌面应用图标"); });
+        };
+        Part<Button>("portraitIconBtn").Click += (s, e) => {
+            RunAction("正在用当前立绘生成并嵌入图标...", new Dictionary<string, object> {
+                { "action", "set_product_icon" }, { "product", currentProduct }, { "role", currentRole }, { "imagePath", "" },
+            }, res => { ApplyState(res["state"] as Dictionary<string, object>); SetStatus("已将当前立绘嵌入为该作品应用图标"); });
         };
 
         // 形象页
@@ -784,7 +808,7 @@ internal sealed class StudioApp {
         try {
             currentProduct = Str(data, "product");
             currentRole = Str(data, "role");
-            win.Title = "星光工房 · " + currentProduct;
+            win.Title = "万理一空的魔术工坊 · " + currentProduct;
 
             // 缓存常用角色索引，用于输入时零延迟模糊联想
             if (knownCharacters.Count == 0) {
@@ -838,6 +862,22 @@ internal sealed class StudioApp {
             int cmCount = Convert.ToInt32(data["customMotionCount"]);
             int cmLimit = Convert.ToInt32(data["customMotionLimit"]);
             Part<TextBlock>("statMotions").Text = IsUserEdition ? (cmCount + " / " + cmLimit) : (cmCount + " 个");
+
+            // 作品主题风格与图标预览
+            themeItems.Clear();
+            var thBox = Part<ComboBox>("themeBox");
+            thBox.Items.Clear();
+            var curTheme = data.ContainsKey("theme") ? data["theme"] as Dictionary<string, object> : null;
+            string curTid = Str(curTheme, "id");
+            int selThemeIdx = 0;
+            foreach (Dictionary<string, object> th in ListObj(data, "themes")) {
+                if (Str(th, "id") == curTid) selThemeIdx = themeItems.Count;
+                themeItems.Add(th);
+                thBox.Items.Add(Str(th, "label"));
+            }
+            if (themeItems.Count > 0) thBox.SelectedIndex = selThemeIdx;
+            ApplyStudioThemePreview(curTheme);
+            ShowIconPreview(Str(data, "iconPath"));
 
             // 形象列表
             imageItems.Clear();
@@ -956,8 +996,35 @@ internal sealed class StudioApp {
         return bmp;
     }
 
+    void ApplyStudioThemePreview(Dictionary<string, object> th) {
+        if (th == null) return;
+        try {
+            var conv = new BrushConverter();
+            Part<Border>("themeSwatch").Background = (Brush)conv.ConvertFromString(Str(th, "accent"));
+            var grad = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0.5, 1) };
+            grad.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(Str(th, "grad1")), 0));
+            grad.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(Str(th, "grad2")), 0.54));
+            grad.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(Str(th, "grad3")), 1));
+            Part<Border>("studioSidebarBg").Background = grad;
+        } catch (Exception) { }
+    }
+
+    void ShowIconPreview(string icoPath) {
+        var img = Part<Image>("iconPreview");
+        if (string.IsNullOrEmpty(icoPath) || !File.Exists(icoPath)) { img.Source = null; return; }
+        try {
+            using (var fs = File.OpenRead(icoPath)) {
+                var dec = new IconBitmapDecoder(fs, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                BitmapFrame best = dec.Frames[0];
+                foreach (var f in dec.Frames) if (f.PixelWidth > best.PixelWidth) best = f;
+                best.Freeze();
+                img.Source = best;
+            }
+        } catch (Exception) { img.Source = null; }
+    }
+
     void SetStatus(string text) { Part<TextBlock>("statusText").Text = text ?? ""; }
-    void Info(string msg) { MessageBox.Show(win, msg, "星光工房", MessageBoxButton.OK, MessageBoxImage.Information); }
+    void Info(string msg) { MessageBox.Show(win, msg, "万理一空的魔术工坊", MessageBoxButton.OK, MessageBoxImage.Information); }
 
     async void RunAction(string tip, Dictionary<string, object> payload, Action<Dictionary<string, object>> onDone) {
         if (busy) return;
@@ -970,13 +1037,13 @@ internal sealed class StudioApp {
             if (!Convert.ToBoolean(parsed["ok"])) {
                 string err = Str(parsed, "error");
                 SetStatus("操作失败：" + err);
-                MessageBox.Show(win, err, "星光工房", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(win, err, "万理一空的魔术工坊", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
             if (onDone != null) onDone(parsed["data"] as Dictionary<string, object>);
         } catch (Exception ex) {
             SetStatus("执行异常：" + ex.Message);
-            MessageBox.Show(win, ex.Message, "星光工房", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(win, ex.Message, "万理一空的魔术工坊", MessageBoxButton.OK, MessageBoxImage.Error);
         } finally {
             busy = false;
             Part<ProgressBar>("busyBar").Visibility = Visibility.Collapsed;
