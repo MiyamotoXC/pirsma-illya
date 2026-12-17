@@ -364,6 +364,7 @@ internal partial class Pet : Window
         if(args.Length==1 && args[0]=="--settings-test")return new Pet(true,"illya").CheckSettings();
         if(args.Length==1 && args[0]=="--bell-test")return new Pet(true,"illya").CheckBells();
         if(args.Length==1 && args[0]=="--clock-test")return new Pet(false,"illya").CheckClock();
+        if(args.Length==2 && args[0]=="--desk-shot")return new Pet(false,null).CaptureDeskShot(app,args[1]);
         if(args.Length==1 && args[0]=="--lifecycle-test"){
             var demoPet=new Pet(false,"illya+kuro+miyu");
             return demoPet.CheckLifecycle(app);

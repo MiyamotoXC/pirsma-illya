@@ -64,6 +64,8 @@ def main(path):
     model=cubism.LAppModel();model.LoadModelJson(str(Path(path).resolve()));model.Resize(size,size)
     motion_groups=json.loads(Path(path).read_text("utf-8-sig"))["FileReferences"].get("Motions",{})
     parameters={model.GetParameter(i).id for i in range(model.GetParameterCount())}
+    part_ids=list(model.GetPartIds()) if hasattr(model,"GetPartIds") else []
+    arm_part_indices=[i for i,pid in enumerate(part_ids) if pid in ("arm","armRight")]
     native={key.casefold():key for key in motion_groups if motion_groups[key]}
     previous_sequence=None
     mixer=PoseMixer()
@@ -128,13 +130,19 @@ def main(path):
                 values["ParamHairSide"]=max(-1,min(1,hair+.38*values["ParamHairSide"]))
                 values["ParamPetCape"]=max(-1,min(1,hem+.24*lift+.36*values["ParamPetCape"]))
                 values["ParamPetSkirt"]=max(-1,min(1,.7*hem+.3*lift))
-            # 键鼠同步实时敲击脉冲叠加（仅在待机时叠加左右手敲击与轻点头）
+            # 键鼠同步融合模式：隐藏原站姿双臂（避免四只手割裂），并叠加头部节奏反馈
+            desk_mode = len(fields) >= 17 and fields[16] == "1"
+            if hasattr(model, "SetPartOpacity"):
+                arm_op = 0.0 if desk_mode else 1.0
+                for idx in arm_part_indices:
+                    model.SetPartOpacity(idx, arm_op)
             if len(fields)>=16 and action=="idle":
                 s_left,s_right,s_nod,s_tilt=map(float,fields[12:16])
-                if s_left>0.01:
-                    values["ParamPetWave"]=max(values.get("ParamPetWave",0.0),min(1.0,s_left*0.72))
-                if s_right>0.01:
-                    values["ParamPetArmRight"]=max(values.get("ParamPetArmRight",0.0),min(1.0,s_right*0.72))
+                if not desk_mode:
+                    if s_left>0.01:
+                        values["ParamPetWave"]=max(values.get("ParamPetWave",0.0),min(1.0,s_left*0.72))
+                    if s_right>0.01:
+                        values["ParamPetArmRight"]=max(values.get("ParamPetArmRight",0.0),min(1.0,s_right*0.72))
                 if s_nod>0.01:
                     values["ParamAngleY"]=max(-30.0,min(30.0,values.get("ParamAngleY",0.0)-s_nod*7.5))
                 if abs(s_tilt)>0.01:

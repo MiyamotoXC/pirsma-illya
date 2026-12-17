@@ -220,9 +220,10 @@ internal partial class Pet {
         var frame=live.Buffer;
         var process=live.Process;
         double sL=inputSync?syncLeftArm:0,sR=inputSync?syncRightArm:0,sNod=inputSync?syncHeadBounce:0,sTilt=inputSync?syncHeadTilt:0;
+        int deskFlag=(inputSync && productName=="魔伊")?1:0;
         live.Pending=Task.Run(delegate{
             process.StandardInput.WriteLine(String.Format(CultureInfo.InvariantCulture,
-                "{0} {1} {2} 0 {3} {4} {5} {6} {7} {8} {9} {10} {11} {12} {13} {14}",look.X,look.Y,lip,action,progress,sequence,size,expression,hair,hem,lift,sL,sR,sNod,sTilt));
+                "{0} {1} {2} 0 {3} {4} {5} {6} {7} {8} {9} {10} {11} {12} {13} {14} {15}",look.X,look.Y,lip,action,progress,sequence,size,expression,hair,hem,lift,sL,sR,sNod,sTilt,deskFlag));
             process.StandardInput.Flush();
             for(int offset=0;offset<frame.Length;){
                 int n=process.StandardOutput.BaseStream.Read(frame,offset,frame.Length-offset);
