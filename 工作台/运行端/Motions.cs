@@ -187,7 +187,7 @@ internal partial class Pet {
     }
 
     bool CanRoam(Actor actor){
-        return !opening && !leaving && roaming && (!pressed || actors.Count>1 && actor!=dragActor) && !ContextMenu.IsOpen &&
+        return !inputSync && !opening && !leaving && roaming && (!pressed || actors.Count>1 && actor!=dragActor) && !ContextMenu.IsOpen &&
                DateTime.UtcNow>=actor.WalkAfter;
     }
 
@@ -199,6 +199,7 @@ internal partial class Pet {
     }
 
     void ScheduleRoaming(DateTime now){
+        if(inputSync)return;
         foreach(var actor in actors){
             if(!roaming || actor.Motion==null || actor.Motion.id!="walk" || actor.Chosen!=null){
                 actor.NextActivity=DateTime.MinValue;
@@ -227,7 +228,7 @@ internal partial class Pet {
     }
 
     void CheckProximity(DateTime now){
-        if(actors.Count<2 || pairActivity!=null || pressed || ContextMenu.IsOpen || replies.Count!=0)return;
+        if(inputSync || actors.Count<2 || pairActivity!=null || pressed || ContextMenu.IsOpen || replies.Count!=0)return;
         for(int i=0;i<actors.Count;i++){
             for(int j=i+1;j<actors.Count;j++){
                 var a=actors[i];var b=actors[j];

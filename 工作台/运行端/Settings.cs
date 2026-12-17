@@ -202,11 +202,11 @@ internal partial class Pet {
             pinControl=Switch("置顶",Topmost,delegate(bool v){Topmost=v;});
             Row(p,"始终置顶","让桌宠显示在其他窗口上方",pinControl);
             p=Card();
-            walkControl=Switch("散步",roaming,delegate(bool v){roaming=v;});
+            walkControl=Switch("散步",roaming,delegate(bool v){roaming=v;if(v && inputSync)SetInputSync(false);});
             Row(p,"自动散步","角色会独立走动、休息和互动",walkControl);
             ScaleRow(p,"散步速度","100% 为默认速度",walkSpeed,200,delegate(double v){walkSpeed=v;if(!(Mouse.Captured is Thumb))Save();});
             inputSyncControl=Switch("键鼠同步模式",inputSync,SetInputSync);
-            Row(p,"键鼠同步模式","在角色前方显示扁平虚拟键鼠，敲击对应按键或移动点击鼠标时角色实时同步互动",inputSyncControl);
+            Row(p,"键鼠同步模式","开启后自动暂停散步、特殊动作与随机语音，专心在桌前以仿真双手实时敲击对应按键与移动点击鼠标",inputSyncControl);
         }else if(settingsPage==1){
             muteControl=Switch("静音",!sound,SetMute);
             Row(p,"静音","同时关闭角色语音和时钟铃声，保留字幕与动作",muteControl);

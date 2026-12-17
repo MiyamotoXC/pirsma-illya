@@ -94,7 +94,7 @@ internal partial class Pet {
     bool TryMagic(Actor actor,bool manual){
         VoiceLine line;
         PetMotion gesture;
-        if(leaving || actor==null || !actors.Contains(actor) || ring!=null ||
+        if(inputSync || leaving || actor==null || !actors.Contains(actor) || ring!=null ||
             !magicVoices.TryGetValue(actor.Person.id,out line) ||
             !magicMotions.TryGetValue("magic_"+actor.Person.id,out gesture))return false;
         var now=DateTime.UtcNow;

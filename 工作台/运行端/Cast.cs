@@ -249,6 +249,7 @@ internal partial class Pet {
     }
     Actor NextSpeaker(){var who=actors[speaker];speaker=(speaker+1)%actors.Count;return who;}
     void Speak(Actor actor,string scene,string notice=null,bool random=false){
+        if(inputSync && notice==null)return;
         replies.Clear();
         var candidates=actor.Person.lines.Where(l=>l.events.Contains(scene)).ToArray();
         if(candidates.Length==0 && scene=="tap")candidates=actor.Person.lines.Where(l=>l.events.Contains("custom")).ToArray();
@@ -301,7 +302,7 @@ internal partial class Pet {
         Canvas.SetTop(bubble,actors.Count==1?8:Math.Max(4,subtitleActor.Anchor.Y-subtitleActor.Portrait.Height/2-79));
     }
     void Tap(Zone zone=Zone.Body){
-        if(leaving)return;
+        if(leaving || inputSync){clicked=null;return;}
         opening=false;
         StopMagic();
         Actor actor=actors.FirstOrDefault(a=>a.Person.id==clicked);
@@ -340,6 +341,7 @@ internal partial class Pet {
         return true;
     }
     void AdvanceTeamScene(DateTime now,bool immediately=false,Zone zone=Zone.Body){
+        if(inputSync){replies.Clear();return;}
         if(replies.Count==0 || (!immediately && now<nextReply))return;
         var line=replies.Dequeue();
         var actor=actors.Find(a=>a.Person.id==line.role);

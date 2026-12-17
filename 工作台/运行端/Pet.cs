@@ -170,7 +170,7 @@ internal partial class Pet : Window
         };
         Item(menu,"星光时钟 · 提醒与计时",OpenClock);
         pinShortcut=Toggle(menu,"置顶",Topmost,delegate(bool v){Topmost=v;});
-        walkShortcut=Toggle(menu,"散步",roaming,delegate(bool v){roaming=v;});
+        walkShortcut=Toggle(menu,"散步",roaming,delegate(bool v){roaming=v;if(v && inputSync)SetInputSync(false);});
         inputSyncShortcut=Toggle(menu,"键鼠同步",inputSync,SetInputSync);
         AddRoleMenu(menu);
         menu.Items.Add(new Separator());
@@ -290,7 +290,7 @@ internal partial class Pet : Window
         double frame=frameClock.Elapsed.TotalSeconds;
         double elapsed=Math.Min(.1,frame-lastFrame);
         lastFrame=frame;
-        if(production && !leaving)CheckWelcome(frame);
+        if(production && !leaving && !inputSync)CheckWelcome(frame);
         if(leaving || opening){
             if(production && !leaving)PollAutoMute(now);
         PollInputSync(elapsed);
@@ -313,7 +313,7 @@ internal partial class Pet : Window
             if(audition=="walk" && age>3 && actors[0].WalkDirection.Y==0)
                 actors[0].WalkDirection=new Vector(-.8,-.6);
             if(age>(audition=="walk"?6:motions[audition].seconds+.65)){Close();return;}
-        }else{
+        }else if(!inputSync){
             TryBirthdayGreeting(now.ToLocalTime().Date);
             AdvanceTeamScene(now);
             CheckProximity(now);
