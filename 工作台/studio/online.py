@@ -86,7 +86,7 @@ def save(enabled, url, model, key):
     lib.write(CONFIG,cfg)
 
 
-def request_text(text, task="dialogue"):
+def request_text(text, task="dialogue", system=""):
     cfg = settings()
     if cfg.get("enabled") is not True:
         raise ValueError("在线模型已关闭")
@@ -98,7 +98,8 @@ def request_text(text, task="dialogue"):
         raise ValueError("缺少模型名或密钥")
     dest = endpoint(cfg.get("endpoint",""))
     timeout = max(1,min(60,int(cfg.get("timeout_seconds",15))))
-    body = json.dumps({"model":model,"messages":[{"role":"user","content":text}],
+    messages = ([{"role":"system","content":system}] if system else []) + [{"role":"user","content":text}]
+    body = json.dumps({"model":model,"messages":messages,
                        "stream":False},ensure_ascii=False).encode("utf-8")
     conn = http.client.HTTPSConnection(dest.hostname,dest.port or 443,timeout=timeout)
     try:

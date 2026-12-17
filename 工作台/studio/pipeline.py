@@ -83,17 +83,20 @@ def _make_placeholder_wav(path, freq=660.0, seconds=1.2, rate=44100):
         wav.writeframes(bytes(frames))
 
 
-def _generate_dialogue_lines(name, work, persona, tier, allow_fallback=True):
-    """Generate (scene, zh_subtitle, jp_line) tuples using paid API when enabled, else local template."""
+def _generate_dialogue_lines(name, work, persona, tier, allow_fallback=True, user_title=""):
+    """Generate (scene, zh_subtitle, jp_line) tuples using paid API with enforced ML system prompt when enabled."""
+    import voice_templates
     caps = tier_capabilities(tier)
     if caps["paid_ready"]:
+        zh_title, jp_title = voice_templates.infer_user_title(name, work, persona, user_title)
+        sys_prompt = voice_templates.build_ml_system_prompt(name, work, persona, zh_title)
         prompt = (
-            f"请为桌面宠物角色「{name}」（作品：{work or '原创'}，性格：{persona or '元气友善'}）"
+            f"请为桌面宠物角色「{name}」（作品：{work or '原创'}，性格：{persona or '元气友善'}，称呼用户为「{zh_title}」/「{jp_title}」）"
             "编写 7 句简短日常台词，分别对应场景：startup, tap, morning, noon, evening, goodnight, birthday。"
             "严格返回 JSON 数组，每项包含 scene, text(简体中文), japanese(自然日语) 三个字段，不要输出其他解释。"
         )
         try:
-            raw = online.request_text(prompt, task="dialogue").strip()
+            raw = online.request_text(prompt, task="dialogue", system=sys_prompt).strip()
             start, end = raw.find("["), raw.rfind("]")
             if start >= 0 and end > start:
                 items = json.loads(raw[start:end + 1])
@@ -144,6 +147,7 @@ def run_workflow(
     name,
     work="",
     persona="",
+    user_title="",
     tier="free",
     image_path="",
     voice_ref="",
@@ -230,6 +234,8 @@ def run_workflow(
             role=role,
             name=name,
             persona=persona,
+            work=work,
+            user_title=user_title,
             voice_ref=voice_ref,
             ref_text=voice_ref_text,
             use_api=(tier == "paid" and caps["paid_ready"]),

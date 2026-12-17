@@ -113,7 +113,11 @@ def _get_state(role=""):
         themes=lib.THEMES,
         products=_list_products(),
         knownCharacters=[
-            dict(name=nm, work=wk, aliases=al, persona=ps, source="常用角色")
+            dict(
+                name=nm, work=wk, aliases=al, persona=ps,
+                userTitle=voice_templates.infer_user_title(nm, wk, ps)[0],
+                source="常用角色",
+            )
             for nm, wk, al, ps in planner.KNOWN_ALIASES
         ],
         devMode=lib.is_dev_mode(),
@@ -122,6 +126,7 @@ def _get_state(role=""):
         role=rid,
         name=d.get("name", ""),
         persona=d.get("persona", ""),
+        userTitle=d.get("userTitle") or voice_templates.infer_user_title(d.get("name", ""), d.get("work", ""), d.get("persona", ""))[0],
         portraitRel=portrait_rel,
         portraitPath=portrait_abs,
         hasModel=bool(d.get("model")),
@@ -170,9 +175,10 @@ def handle(req):
         name = str(req.get("name", "")).strip()
         work = str(req.get("work", "")).strip()
         persona = str(req.get("persona", "")).strip()
+        user_title = str(req.get("userTitle", "")).strip() or voice_templates.infer_user_title(name, work, persona)[0]
         if not name:
             raise ValueError("请先输入桌宠名字")
-        lib.update(role, name=name, work=work, persona=persona)
+        lib.update(role, name=name, work=work, persona=persona, userTitle=user_title)
         portrait_res = dict(downloaded=False, source="")
         # 开发者版或已启用 VIP 接口时，搜索/选定角色同时自动抓取一张人设图
         if lib.is_dev_mode() or online.status().get("enabled"):
@@ -193,7 +199,10 @@ def handle(req):
         name = str(req.get("name", "")).strip()
         if not name:
             raise ValueError("请填写桌宠名字")
-        lib.update(role, name=name, persona=str(req.get("persona", "")).strip())
+        persona = str(req.get("persona", "")).strip()
+        d_old = lib.draft(role)
+        user_title = str(req.get("userTitle", "")).strip() or voice_templates.infer_user_title(name, d_old.get("work", ""), persona)[0]
+        lib.update(role, name=name, persona=persona, userTitle=user_title)
         return _get_state(role)
 
     if action == "publish_character":
@@ -201,7 +210,9 @@ def handle(req):
         if not name:
             raise ValueError("请先填写桌宠名字")
         persona = str(req.get("persona", "")).strip()
-        lib.update(role, name=name, persona=persona)
+        d_old = lib.draft(role)
+        user_title = str(req.get("userTitle", "")).strip() or voice_templates.infer_user_title(name, d_old.get("work", ""), persona)[0]
+        lib.update(role, name=name, persona=persona, userTitle=user_title)
         d = lib.draft(role)
         tier = "paid" if online.status().get("enabled") else "free"
         # 开发者版缺立绘/语音时直接走全自动生成流水线，无需手动补素材
@@ -212,7 +223,9 @@ def handle(req):
                 product=lib.BASE.name,
                 role=role,
                 name=name,
+                work=d.get("work", ""),
                 persona=persona,
+                user_title=user_title,
                 tier=tier,
                 skip_verify=True,
                 allow_fallback=True,
@@ -236,7 +249,7 @@ def handle(req):
         has_greetings = greet_index.is_file() and bool(lib.read(greet_index).get(role))
         if not lib.draft(role).get("lines") or not has_greetings:
             voice_templates.generate_base_voice_pack(
-                role=role, name=name, persona=persona,
+                role=role, name=name, work=d.get("work", ""), persona=persona, user_title=user_title,
                 use_api=(tier == "paid"), overwrite_greetings=not has_greetings,
             )
         version = lib.publish(role)
@@ -294,11 +307,14 @@ def handle(req):
         d = lib.draft(role)
         name = str(req.get("name", "")).strip() or d.get("name") or role
         persona = str(req.get("persona", "")).strip() or d.get("persona", "")
+        user_title = str(req.get("userTitle", "")).strip() or d.get("userTitle", "")
         ref_audio = str(req.get("audio", "")).strip()
         pack = voice_templates.generate_base_voice_pack(
             role=role,
             name=name,
+            work=d.get("work", ""),
             persona=persona,
+            user_title=user_title,
             voice_ref=ref_audio if ref_audio and Path(ref_audio).is_file() else "",
             use_api=online.status().get("enabled"),
             overwrite_greetings=True,

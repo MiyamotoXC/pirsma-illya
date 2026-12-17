@@ -303,18 +303,22 @@ def research_character(name, work="", persona="", tier="free", allow_fallback=Tr
     public_hits = _lookup_public_character(name, work)
 
     if vip_ready:
+        import voice_templates
+        zh_title, jp_title = voice_templates.infer_user_title(name, work, persona)
+        sys_prompt = voice_templates.build_ml_system_prompt(name, work, persona, zh_title)
         ref_notes = json.dumps(public_hits, ensure_ascii=False) if public_hits else "无公开检索摘要"
         prompt = (
             f"用户输入的角色名为「{name}」，作品线索为「{work or '未指定'}」，补充人设为「{persona or '无'}」。\n"
             f"公开资料检索结果：{ref_notes}\n"
-            "请判断这是否是一个已知的动漫/游戏/虚拟角色，并整理一份桌宠制作基本方案。"
+            f"请判断这是否是一个已知的动漫/游戏/虚拟角色，并整理一份强制 ML（专属陪伴用户）的桌宠制作方案，对用户称呼推荐「{zh_title}」（日语「{jp_title}」）。"
             "严格返回 JSON 对象，字段如下：\n"
             "{\n"
             '  "exists_known": true/false,\n'
             '  "match_note": "一句话说明角色出处或原创判断",\n'
             '  "name": "角色中文名",\n'
             '  "work": "所属作品",\n'
-            '  "persona": "简明人设、性格与口癖说明（60字以内）",\n'
+            '  "userTitle": "对用户的中文称呼",\n'
+            '  "persona": "简明人设、性格与对用户偏爱的口癖说明（60字以内）",\n'
             '  "portrait_prompt": "英文全身正面Q版立绘提示词，白色背景，双手自然分开",\n'
             '  "recommended_actions": ["特殊动作1", "特殊动作2", "特殊动作3"],  // 除基础动作（站立、走动、挥手、坐立、躺下）外，最多推荐10个特殊动作\n'
             '  "dialogue_plan": [\n'
@@ -324,7 +328,7 @@ def research_character(name, work="", persona="", tier="free", allow_fallback=Tr
             "}\n不要输出 JSON 以外的文字。"
         )
         try:
-            raw = online.request_text(prompt, task="dialogue").strip()
+            raw = online.request_text(prompt, task="dialogue", system=sys_prompt).strip()
             s, e = raw.find("{"), raw.rfind("}")
             if s >= 0 and e > s:
                 data = json.loads(raw[s:e + 1])
@@ -377,11 +381,14 @@ def research_character(name, work="", persona="", tier="free", allow_fallback=Tr
         emo, note = scene_emotions.get(sc, ("日常", "自然流畅"))
         dialogue_plan.append(dict(scene=sc, text=zh, japanese=jp, emotion=emo, toneNote=note))
 
+    import voice_templates
+    inferred_title, _ = voice_templates.infer_user_title(name, detected_work, detected_persona)
     return dict(
         exists_known=exists_known,
         match_note=match_note,
         name=name,
         work=detected_work,
+        userTitle=inferred_title,
         persona=detected_persona,
         portrait_prompt=(
             f"chibi anime full body standing character portrait of {name} ({work or 'original'}), "

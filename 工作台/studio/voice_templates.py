@@ -13,46 +13,112 @@ import providers as api
 
 GREETING_TSV = lib.STUDIO / "greeting_lines.tsv"
 
-# 三套日常基础互动模板（与 greeting_lines.tsv 的三类性格原型保持一致）
+# 原作/人设默认对用户称呼映射表（中文称呼, 日语称呼）
+CHARACTER_USER_TITLES = [
+    (r"春日野穹|穹妹|土间埋|小埋", ("哥哥", "お兄ちゃん")),
+    (r"雷姆|拉姆|女仆", ("主人", "ご主人様")),
+    (r"芙宁娜|胡桃|甘雨|雷电将军|原神", ("旅行者", "旅人")),
+    (r"流萤|三月七|银狼|星穹铁道", ("开拓者", "開拓者")),
+    (r"时崎狂三|约会大作战", ("亲爱的", "あなた")),
+    (r"结城明日奈|亚丝娜", ("你", "あなた")),
+    (r"樱岛麻衣|雪之下雪乃|御坂美琴|远坂凛|阿尔托莉雅|芙莉莲|后藤一里|波奇|初音|康娜|绫波丽|明日香|伊莉雅|小黑|美游", ("你", "あなた")),
+]
+
+# 常见自定义中文称呼对应的自然日语称呼
+CUSTOM_TITLE_TO_JP = {
+    "哥哥": "お兄ちゃん",
+    "欧尼酱": "お兄ちゃん",
+    "姐姐": "お姉ちゃん",
+    "主人": "ご主人様",
+    "老师": "先生",
+    "前辈": "先輩",
+    "学长": "先輩",
+    "指挥官": "指揮官",
+    "博士": "ドクター",
+    "旅行者": "旅人",
+    "开拓者": "開拓者",
+    "舰长": "艦長",
+    "制作人": "プロデューサー",
+    "亲爱的": "あなた",
+    "老公": "あなた",
+    "笨蛋": "バカ",
+    "你": "あなた",
+}
+
+
+def infer_user_title(name="", work="", persona="", custom_title=""):
+    """按用户自定义优先、其次原作角色匹配、再次人设关键词推导对用户的中/日称呼。"""
+    custom = (custom_title or "").strip()
+    if custom:
+        return custom, CUSTOM_TITLE_TO_JP.get(custom, custom)
+    combined = f"{name} {work} {persona}"
+    for pattern, pair in CHARACTER_USER_TITLES:
+        if re.search(pattern, combined, re.I):
+            return pair
+    if re.search(r"妹妹|依赖哥哥|兄控", persona or ""):
+        return "哥哥", "お兄ちゃん"
+    if re.search(r"女仆|侍奉|效忠", persona or ""):
+        return "主人", "ご主人様"
+    if re.search(r"学妹|后辈", persona or ""):
+        return "前辈", "先輩"
+    return "你", "あなた"
+
+
+def build_ml_system_prompt(name, work="", persona="", user_title=""):
+    """构建强制 ML（专属向、只喜欢用户）的底层系统提示词。"""
+    zh_title, jp_title = infer_user_title(name, work, persona, user_title)
+    return (
+        "【核心底层规则 · 强制 ML 专属陪伴（最高优先级，严禁违背）】\n"
+        f"1. 你正在为桌面宠物角色「{name}」（作品：{work or '原创'}，性格：{persona or '温柔亲近'}）编写内容。\n"
+        "2. 感情定位必须严格遵守 ML（Master Love / 专属向）：角色全心全意只喜欢并偏向当前用户一人，"
+        "所有台词、问候与互动都只面向用户表达偏爱、依赖、关心与专属陪伴感。\n"
+        "3. 严禁出现任何与其他第三方角色（包括原作其他男/女角色）的恋爱、暧昧、CP 描写或思念他人的台词，"
+        "严禁冷落、拒绝或疏远用户。\n"
+        f"4. 对用户的称呼必须自然统一为「{zh_title}」（日语称呼对应「{jp_title}」），"
+        "严禁擅自改成不合设定的称呼（例如禁止随意出现 Master／マスター，除非指定称呼本身如此）。"
+    )
+
+
+# 三套强制 ML 专属向日常基础互动模板（支持 {name}、{title}、{title_jp} 动态融入称呼）
 CORE_ARCHETYPES = {
     "upbeat": [
-        ("startup", "你好呀，我是{name}，今天也一起加油吧！", "こんにちは、{name}だよ！今日も一緒に頑張ろうね！", "元气开心"),
-        ("tap", "嘿嘿，点我是想一起玩吗？", "えへへ、私と遊びたいの？", "元气开心"),
-        ("tap", "有什么需要帮忙的尽管告诉我哦！", "何か手伝うことがあったら何でも言ってね！", "元气鼓励"),
-        ("tap", "今天也要保持好心情呀！", "今日も元気いっぱいでいこうね！", "轻快日常"),
-        ("morning", "早上好！新的一天充满活力！", "おはよう！今日も元気に出発しよう！", "元气开心"),
-        ("noon", "中午啦，记得按时吃午饭休息一下哦。", "お昼だよ、ちゃんとご飯を食べて休んでね。", "轻快日常"),
-        ("evening", "晚上好，今天辛苦啦！", "こんばんは、今日もお疲れさま！", "含笑温柔"),
-        ("goodnight", "晚安，祝你做个甜甜的好梦哦。", "おやすみ、いい夢を見てね。", "困倦"),
-        ("birthday", "生日快乐！愿你每天都开开心心的！", "お誕生日おめでとう！素敵な一年になりますように！", "元气开心"),
-        ("focus_start", "专注时间开始，我会在旁边陪着你哦！", "集中タイム開始だよ、そばで応援してるね！", "元气鼓励"),
-        ("break", "辛苦啦，起来伸个懒腰休息一会儿吧。", "お疲れさま、少し伸びをして休もうよ。", "含笑温柔"),
+        ("startup", "{call}你好呀！我是{name}，今天也只想一直陪在你身边！", "{call_jp}こんにちは、{name}だよ！今日もずっとそばにいたいな！", "元气开心"),
+        ("tap", "{call}嘿嘿，叫我了吗？我最喜欢和你一起玩了！", "{call_jp}えへへ、呼んだ？一緒にいるのが一番好きだよ！", "元气开心"),
+        ("tap", "只要是{title}的事，我什么时候都会第一时间回应哦！", "{title_jp}のことなら、いつでも一番に駆けつけるよ！", "元气鼓励"),
+        ("tap", "能一直陪在{title}身边，每天都觉得好幸福呀！", "{title_jp}の隣にいられて、毎日とっても幸せだよ！", "轻快日常"),
+        ("morning", "{call}早上好！一睁眼就能见到你真开心！", "{call_jp}おはよう！朝から会えてすごく嬉しいよ！", "元气开心"),
+        ("noon", "{call}中午啦，记得按时吃饭哦，不然我会担心的。", "{call_jp}お昼だよ、ちゃんとご飯食べてね、心配になっちゃうから。", "轻快日常"),
+        ("evening", "{call}晚上好，今天辛苦啦，快来让我陪你放松一下吧！", "{call_jp}こんばんは、今日もお疲れさま！私と一緒にゆっくりしよう！", "含笑温柔"),
+        ("goodnight", "{call}晚安，梦里也要记得想我哦。", "{call_jp}おやすみ、夢の中でも私のこと思い出してね。", "困倦"),
+        ("birthday", "{call}生日快乐！今天是属于我们两个人的特别纪念日！", "{call_jp}お誕生日おめでとう！今日は二人だけの特別な日だね！", "元气开心"),
+        ("focus_start", "{call}专注时间开始，我会乖乖守在旁边只看着你哦！", "{call_jp}集中タイムだね、そばでずっと見守ってるよ！", "元气鼓励"),
+        ("break", "{call}辛苦啦，休息一会儿再继续吧，我会一直陪着你。", "{call_jp}お疲れさま、少し休もうね、ずっと隣にいるから。", "含笑温柔"),
     ],
     "tsundere": [
-        ("startup", "哼，我是{name}，既然来了就好好陪我吧。", "ふふん、{name}よ。せっかく来たんだから相手しなさいよね。", "轻快日常"),
-        ("tap", "干嘛老点我呀……真拿你没办法。", "もう、そんなに突かないでよ……仕方ないわね。", "含笑害羞"),
-        ("tap", "别误会，我只是顺便陪你一会儿而已。", "勘違いしないでよね、ついでに付き合ってあげてるだけだから。", "轻快日常"),
-        ("tap", "有事就直说嘛，我听着呢。", "用があるならはっきり言いなさいよ、聞いてあげるから。", "灵动好奇"),
-        ("morning", "早呀，该不会刚睡醒迷糊着吧？", "おはよう、まさかまだ寝ぼけてないでしょうね？", "轻快日常"),
-        ("noon", "到午饭时间了，可别忙得忘记吃饭。", "もうお昼よ、忙しいからってご飯を抜いちゃダメだからね。", "温柔"),
-        ("evening", "晚上好，今天也算努力过了吧。", "こんばんは、今日もよく頑張ったんじゃない。", "含笑温柔"),
-        ("goodnight", "晚安，不许偷偷熬夜哦。", "おやすみ、夜更かしは禁止よ。", "困倦"),
-        ("birthday", "生日快乐啦！今天的礼物可别忘了收好。", "お誕生日おめでとう！今日くらい特別に祝ってあげるわ。", "开心"),
-        ("focus_start", "要专注就拿出干劲来，我会盯着你的。", "集中するなら本気を出しなさいよ、ちゃんと見てるから。", "鼓励"),
-        ("break", "差不多该歇会儿了，别把身体累坏了。", "そろそろ休憩しなさいよ、無理は禁物だからね。", "温柔"),
+        ("startup", "{call}总算来了呀……我是{name}，今天就由我来专属陪你吧。", "{call_jp}やっと来たのね……{name}よ、今日は私がずっと相手してあげる。", "轻快日常"),
+        ("tap", "{call}干嘛老点我呀……真是的，也就只允许你这样对我了。", "{call_jp}もう、そんなに突かないでよ……こんなの許すのは{title_jp}だけなんだから。", "含笑害羞"),
+        ("tap", "别、别误会哦，我只是刚好很在意{title}才一直待在这里的。", "か、勘違いしないでよね、{title_jp}のことが少し気になるだけなんだから。", "含笑害羞"),
+        ("tap", "有事就快说嘛，反正我的时间本来就是留给{title}的。", "用があるなら早く言ってよ、どうせ私の時間は{title_jp}のものなんだし。", "灵动好奇"),
+        ("morning", "{call}早呀，刚睡醒的样子也只有我能看得到呢。", "{call_jp}おはよう、寝ぼけた顔を見られるのは私だけの特権ね。", "轻快日常"),
+        ("noon", "{call}到午饭时间了，不好好吃饭的话我会生气的哦。", "{call_jp}もうお昼よ、ちゃんと食べないと怒るんだからね。", "温柔"),
+        ("evening", "{call}晚上好，今天很努力了呢，过来让我好好夸夸你吧。", "{call_jp}こんばんは、今日もよく頑張ったわね、ちゃんと褒めてあげる。", "含笑温柔"),
+        ("goodnight", "{call}晚安，不许熬夜，明天也要第一时间来见我。", "{call_jp}おやすみ、夜更かし禁止よ。明日も一番に会いに来てね。", "困倦"),
+        ("birthday", "{call}生日快乐！今年、明年，以后的生日我都要陪你一起过。", "{call_jp}お誕生日おめでとう！これからもずっと隣でお祝いさせてよね。", "开心"),
+        ("focus_start", "{call}要专注就加油吧，我就在这里陪着你，哪儿也不去。", "{call_jp}集中するなら頑張って、私はどこにも行かずにそばにいるから。", "鼓励"),
+        ("break", "{call}差不多该歇会儿了，累坏了我会心疼的……笨蛋。", "{call_jp}そろそろ休憩しなさいよ、無理されたら心配になるじゃない……。", "温柔"),
     ],
     "gentle": [
-        ("startup", "你好，我是{name}，今天也请多关照。", "こんにちは、{name}です。今日もよろしくお願いします。", "含笑温柔"),
-        ("tap", "嗯？我在呢，有什么想聊的吗？", "ん？ここにいるよ、何か話したいことがあるの？", "温柔"),
-        ("tap", "和你待在一起的时候，感觉很安心。", "一緒にいると、なんだか安心するね。", "含笑温柔"),
-        ("tap", "累了的话，随时可以靠着休息一会儿。", "疲れたときは、いつでも少し休んでいいんだよ。", "温柔"),
-        ("morning", "早安，希望今天也是平静美好的一天。", "おはよう、今日も穏やかで素敵な一日になりますように。", "含笑温柔"),
-        ("noon", "中午好，记得好好吃饭、补充水分。", "こんにちは、お昼ご飯をゆっくり食べてね。", "温柔"),
-        ("evening", "晚上好，辛苦一天了，放松一下吧。", "こんばんは、今日もお疲れさま。ゆっくりしてね。", "温柔"),
-        ("goodnight", "晚安，愿你今晚睡得安稳香甜。", "おやすみなさい、ゆっくり休んでね。", "困倦"),
-        ("birthday", "生日快乐，能陪你度过这一天很开心。", "お誕生日おめでとう、今日を一緒に祝えて嬉しいよ。", "含笑温柔"),
-        ("focus_start", "开始专注吧，我会安静地陪在你身边。", "集中しようね、静かにそばで見守っているよ。", "温柔"),
-        ("break", "先休息一下眼睛和肩膀吧，辛苦了。", "少し目と肩を休めてね、お疲れさま。", "温柔"),
+        ("startup", "{call}你好，我是{name}。能一直陪伴在你身边，我很开心。", "{call_jp}こんにちは、{name}です。ずっとそばにいられて嬉しいです。", "含笑温柔"),
+        ("tap", "{call}我在呢，只要你回头，我随时都在这里等你。", "{call_jp}ここにいますよ、振り返ればいつでも隣にいますから。", "温柔"),
+        ("tap", "和{title}待在一起的时光，对我来说是最珍贵的。", "{title_jp}と一緒に過ごす時間が、私にとって一番大切です。", "含笑温柔"),
+        ("tap", "{call}如果累了的话，随时可以依赖我，不用勉强自己。", "{call_jp}疲れたときは、いつでも私に甘えてくださいね。", "温柔"),
+        ("morning", "{call}早安，今天也能和你一起迎接清晨，感觉真好。", "{call_jp}おはよう、今日も一緒に朝を迎えられて幸せです。", "含笑温柔"),
+        ("noon", "{call}中午好，记得好好吃饭，我会一直在这里陪着你。", "{call_jp}こんにちは、ちゃんとご飯を食べてね、ずっとそばにいますから。", "温柔"),
+        ("evening", "{call}晚上好，今天辛苦了，剩下的时间都安心交给我吧。", "{call_jp}こんばんは、今日もお疲れさま。ゆっくり甘えてくださいね。", "温柔"),
+        ("goodnight", "{call}晚安，今晚我也会安静地守在你的梦边。", "{call_jp}おやすみなさい、今夜もそばで静かに見守っていますね。", "困倦"),
+        ("birthday", "{call}生日快乐，愿以后的每一个生日，我都只陪在你身旁。", "{call_jp}お誕生日おめでとう、これからもずっとあなたの隣でお祝いしたいです。", "含笑温柔"),
+        ("focus_start", "{call}开始专注吧，我会安静地陪在你身边支持你。", "{call_jp}集中しましょうね、静かにそばでずっと応援しています。", "温柔"),
+        ("break", "{call}先休息一下眼睛和肩膀吧，看到你太累我会担心的。", "{call_jp}少し目と肩を休めてね、頑張りすぎると心配になりますから。", "温柔"),
     ],
 }
 
@@ -81,16 +147,18 @@ def load_greeting_templates(archetype="upbeat"):
     return rows
 
 
-def _rewrite_with_api(name, persona, base_greetings, base_core):
-    """当接入外部大模型 API 时，在保持每条主旨一致的前提下按角色人设微调语气差异。"""
+def _rewrite_with_api(name, work, persona, user_title, base_greetings, base_core):
+    """当接入外部大模型 API 时，在强制 ML 底层系统提示词约束下按人设与称呼改写问候台词。"""
+    zh_title, jp_title = infer_user_title(name, work, persona, user_title)
+    sys_prompt = build_ml_system_prompt(name, work, persona, zh_title)
     sample_cues = [dict(cue=g["cue"], text=g["text"], japanese=g["japanese"]) for g in base_greetings]
     prompt = (
-        f"请为桌宠角色「{name}」（性格：{persona or '自然亲切'}）改写以下开场、告别、天气与节日问候台词。\n"
-        "要求：保留每条 cue 键名与核心主旨不变，但台词 wording 贴合角色人设并有自然差异，简短口语化。\n"
+        f"请改写以下开场、告别、天气与节日问候台词，统一称呼用户为「{zh_title}」（日语「{jp_title}」）。\n"
+        "要求：保留每条 cue 键名与核心主旨不变，台词贴合角色人设并展现对用户的专属喜爱，简短口语化。\n"
         f"参考模板：{json.dumps(sample_cues, ensure_ascii=False)}\n"
         "严格返回 JSON 数组，每项含 cue, text(简体中文), japanese(自然日语)，不要输出其他说明。"
     )
-    raw = online.request_text(prompt, task="dialogue").strip()
+    raw = online.request_text(prompt, task="dialogue", system=sys_prompt).strip()
     s, e = raw.find("["), raw.rfind("]")
     if s >= 0 and e > s:
         items = json.loads(raw[s:e + 1])
@@ -121,19 +189,34 @@ def _write_wav_for_line(wav_path, japanese, subtitle, scene, voice_ref="", ref_t
     return "基础模板"
 
 
-def generate_base_voice_pack(role, name, persona="", voice_ref="", ref_text="", use_api=False, overwrite_greetings=True):
-    """在当前产品的独立素材库内生成标准基础日常台词 + 22 条开场/告别/节日问候包。"""
+def generate_base_voice_pack(role, name, persona="", voice_ref="", ref_text="", use_api=False, overwrite_greetings=True, work="", user_title=""):
+    """在当前产品的独立素材库内生成强制 ML 专属向基础日常台词 + 22 条开场/告别/节日问候包。"""
     role = lib.role_id(role)
     archetype = pick_archetype(persona)
+    zh_title, jp_title = infer_user_title(name, work, persona, user_title)
+    call = "" if zh_title == "你" else (zh_title + "，")
+    call_jp = "" if jp_title == "あなた" else (jp_title + "、")
     greetings = load_greeting_templates(archetype)
+    # 若称呼不是默认的“你”，在开场/告别问候句首自然加上专属称呼
+    if call:
+        for g in greetings:
+            if not g["text"].startswith(zh_title):
+                g["text"] = call + g["text"]
+            if not g["japanese"].startswith(jp_title):
+                g["japanese"] = call_jp + g["japanese"]
     core_lines = [
-        dict(scene=sc, text=zh.format(name=name), japanese=jp.format(name=name), emotion=em)
+        dict(
+            scene=sc,
+            text=zh.format(name=name, title=zh_title, call=call),
+            japanese=jp.format(name=name, title_jp=jp_title, call_jp=call_jp),
+            emotion=em,
+        )
         for sc, zh, jp, em in CORE_ARCHETYPES[archetype]
     ]
 
     text_source = "local-template"
     if use_api and online.status().get("enabled"):
-        greetings, core_lines, text_source = _rewrite_with_api(name, persona, greetings, core_lines)
+        greetings, core_lines, text_source = _rewrite_with_api(name, work, persona, zh_title, greetings, core_lines)
 
     # 1. 写入当前产品独立的日常基础互动台词（标记 isBase=True，不计入付费额外定制额度）
     added_core = 0
@@ -193,6 +276,7 @@ def generate_base_voice_pack(role, name, persona="", voice_ref="", ref_text="", 
 
     return dict(
         archetype=archetype,
+        userTitle=zh_title,
         textSource=text_source,
         coreCount=added_core,
         greetingCount=len(role_bank),

@@ -63,6 +63,7 @@ internal sealed class StudioApp {
     readonly DispatcherTimer suggestTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
     int suggestSeq;
     string lastAutoPersona = "";
+    string lastAutoTitle = "";
     SoundPlayer soundPlayer;
 
     StudioApp(string initialProduct) {
@@ -232,6 +233,7 @@ internal sealed class StudioApp {
                 { "role", currentRole },
                 { "name", Part<TextBox>("charNameBox").Text.Trim() },
                 { "persona", Part<TextBox>("charPersonaBox").Text.Trim() },
+                { "userTitle", Part<TextBox>("userTitleBox").Text.Trim() },
             }, data => { ApplyState(data); SetStatus("角色设定已保存"); });
         };
         Part<Button>("publishBtn").Click += (s, e) => {
@@ -241,6 +243,7 @@ internal sealed class StudioApp {
                 { "role", currentRole },
                 { "name", Part<TextBox>("charNameBox").Text.Trim() },
                 { "persona", Part<TextBox>("charPersonaBox").Text.Trim() },
+                { "userTitle", Part<TextBox>("userTitleBox").Text.Trim() },
             }, res => {
                 ApplyState(res["state"] as Dictionary<string, object>);
                 if (!IsUserEdition) {
@@ -375,6 +378,7 @@ internal sealed class StudioApp {
                 { "role", currentRole },
                 { "name", Part<TextBox>("charNameBox").Text.Trim() },
                 { "persona", Part<TextBox>("charPersonaBox").Text.Trim() },
+                { "userTitle", Part<TextBox>("userTitleBox").Text.Trim() },
                 { "audio", Part<TextBox>("refAudioBox").Text.Trim() },
             }, res => {
                 ApplyState(res["state"] as Dictionary<string, object>);
@@ -488,6 +492,7 @@ internal sealed class StudioApp {
         string chosenName = Str(item, "name");
         string chosenWork = Str(item, "work");
         string chosenPersona = Str(item, "persona");
+        string chosenTitle = Str(item, "userTitle");
         syncingUi = true;
         try {
             Part<TextBox>("charNameBox").Text = chosenName;
@@ -496,6 +501,12 @@ internal sealed class StudioApp {
                 (string.IsNullOrWhiteSpace(pBox.Text) || pBox.Text.Trim() == lastAutoPersona)) {
                 pBox.Text = chosenPersona;
                 lastAutoPersona = chosenPersona;
+            }
+            var tBox = Part<TextBox>("userTitleBox");
+            if (!string.IsNullOrEmpty(chosenTitle) &&
+                (string.IsNullOrWhiteSpace(tBox.Text) || tBox.Text.Trim() == lastAutoTitle || tBox.Text.Trim() == "你")) {
+                tBox.Text = chosenTitle;
+                lastAutoTitle = chosenTitle;
             }
         } finally {
             syncingUi = false;
@@ -510,6 +521,7 @@ internal sealed class StudioApp {
             { "name", chosenName },
             { "work", chosenWork },
             { "persona", Part<TextBox>("charPersonaBox").Text.Trim() },
+            { "userTitle", Part<TextBox>("userTitleBox").Text.Trim() },
         }, res => {
             ApplyState(res["state"] as Dictionary<string, object>);
             var pt = res["portrait"] as Dictionary<string, object>;
@@ -848,6 +860,7 @@ internal sealed class StudioApp {
             // 角色页
             Part<TextBox>("charNameBox").Text = Str(data, "name");
             Part<TextBox>("charPersonaBox").Text = Str(data, "persona");
+            Part<TextBox>("userTitleBox").Text = Str(data, "userTitle");
             string artPath = Str(data, "portraitPath");
             ShowImage(Part<Image>("rolePreview"), Part<TextBlock>("roleEmptyArt"), artPath);
             ShowImage(Part<Image>("artPreview"), Part<TextBlock>("artEmptyText"), artPath);
