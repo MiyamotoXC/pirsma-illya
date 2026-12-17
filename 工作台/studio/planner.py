@@ -249,6 +249,9 @@ def fetch_character_portrait(role, name, work="", overwrite=False):
         tmp = Path(td) / ("portrait" + suffix)
         tmp.write_bytes(resp.content)
         rel = lib.import_picture(tmp, [name], "角色人设图", page=page_url, title=name, original=img_url)
+    full = lib.inside(lib.ROOT, rel)
+    if not pipeline._has_transparency(full):
+        rel = lib.extract_portrait(role, rel)
     lib.update(role, image=rel, model="")
     return dict(file=rel, downloaded=True, source=page_url, url=img_url)
 

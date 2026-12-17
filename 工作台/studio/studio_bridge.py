@@ -207,6 +207,12 @@ def handle(req):
                 force=True,
             )
             return dict(version=res["output"]["version"], exePath=res["output"]["exe"], state=_get_state(role))
+        # 确保立绘已提取为透明形象后再自动绑定
+        img_full = lib.inside(lib.ROOT, d["image"])
+        if not pipeline._has_transparency(img_full):
+            transparent_rel = lib.extract_portrait(role, d["image"])
+            lib.update(role, image=transparent_rel, model="")
+            d = lib.draft(role)
         if not d.get("model"):
             lib.auto_rig(role)
         if not lib.draft(role).get("lines"):

@@ -108,58 +108,96 @@ def walking(directory,role):
     return result
 
 
+def _estimate_portrait(rgba, mask, top, height, h, w, band, face_band, width_ratio, scale):
+    """按指定头身比例在面部区间内定位双眼、嘴部、颈轴与四肢关节。"""
+    def row(v):
+        return round(top + v * height)
+    face_pixels = np.nonzero(mask[row(face_band[0]):row(face_band[1])])[1]
+    if not len(face_pixels):
+        raise ValueError("未找到正面轮廓")
+    center = float(np.median(face_pixels))
+    width = height * width_ratio
+    def pt(u, v):
+        return [round(float(np.clip((center + u * width) / w, 0, 1)), 5), round(row(v) / h, 5)]
+    def rect(u, v, du, dv):
+        return pt(u - du, v - dv) + pt(u + du, v + dv)
+    dark = mask & (rgba[:, :, :3].mean(axis=2) < 112)
+    a, b = row(band[0]), row(band[1])
+    left, right = max(0, int(center - .14 * width)), min(w, int(center + .14 * width))
+    stripe = dark[a:b, left:right]
+    if stripe.size == 0 or stripe.sum() < 10:
+        raise ValueError("眼睛特征不足")
+    half = stripe.shape[1] // 2
+    score = np.minimum(stripe[:, :half].sum(1), stripe[:, half:].sum(1))
+    score = np.convolve(score, np.ones(max(1, int(height * .026 * scale))), mode="same")
+    peak = int(np.argmax(score))
+    eye = (a + peak - top) / height + .008 * scale
+    if score[peak] < 4:
+        raise ValueError("无法定位双眼")
+    pupils = []
+    for sign in (-1, 1):
+        x = int(center + sign * .066 * width)
+        start = max(0, round(x - width * .05))
+        region = dark[row(eye - .023 * scale):row(eye + .021 * scale), start:round(x + width * .05)]
+        cols = np.nonzero(region)[1]
+        if not len(cols):
+            raise ValueError("眼睛定位不明确")
+        pupils.append(start + float(np.median(cols)))
+    center = sum(pupils) / 2
+    gap = (pupils[1] - pupils[0]) / (2 * width)
+    if not .032 < gap < .125:
+        raise ValueError("双眼间距异常")
+    marks = dict(
+        eyeL=rect(-gap, eye, .045 * scale, .029 * scale),
+        eyeR=rect(gap, eye, .045 * scale, .029 * scale),
+        mouth=rect(0, eye + .052 * scale, .028 * scale, .010 * scale),
+        pivot=pt(0, eye + .081 * scale),
+    )
+    shoulder_base = eye + .125 * scale if scale < 0.8 else .339
+    arm_span = .22 if scale < 0.8 else .20
+    limbs = {"hip": pt(0, .54 if scale < 0.8 else .59)[1]}
+    for name, sign in (("wave", -1), ("right", 1)):
+        if scale >= 0.8:
+            arm = [(.079, .339), (.119, .344), (.163, .422), (.287, .49), (.297, .535),
+                   (.24, .551), (.135, .465), (.093, .402)]
+            limbs[name + "Arm"] = [pt(sign * x, y) for x, y in arm]
+            for joint, x, y in (("Shoulder", .097, .359), ("Elbow", .158, .445), ("Wrist", .237, .506)):
+                limbs[name + joint] = pt(sign * x, y)
+        else:
+            s0 = shoulder_base
+            arm = [(.075, s0), (.115, s0 + .01), (.145, s0 + .10), (.215, s0 + arm_span), (.22, s0 + arm_span + .04),
+                   (.175, s0 + arm_span + .05), (.115, s0 + .14), (.082, s0 + .06)]
+            limbs[name + "Arm"] = [pt(sign * x, y) for x, y in arm]
+            for joint, x, y in (("Shoulder", .092, s0 + .02), ("Elbow", .135, s0 + .11), ("Wrist", .185, s0 + arm_span)):
+                limbs[name + joint] = pt(sign * x, y)
+    marks["limbs"] = limbs
+    return marks
+
+
 def portrait(file):
     with Image.open(file) as im:
-        rgba=np.asarray(im.convert("RGBA"))
-    mask=rgba[:,:,3]>100
-    h,w=mask.shape
-    yy,xx=np.nonzero(mask)
-    if len(yy)<100 or mask.mean()>.84:raise ValueError("需要透明全身立绘")
-    top,bottom=int(yy.min()),int(yy.max())
-    height=bottom-top
-    if height<240:raise ValueError("立绘高度不足")
-    def row(v):return round(top+v*height)
-    # Estimate the midline above the shoulders so a staff at one side does not shift it.
-    face_pixels=np.nonzero(mask[row(.12):row(.24)])[1]
-    if not len(face_pixels):raise ValueError("未找到正面轮廓")
-    center=float(np.median(face_pixels))
-    width=height*.75
-    def pt(u,v):return [round(float(np.clip((center+u*width)/w,0,1)),5),round(row(v)/h,5)]
-    def rect(u,v,du,dv):return pt(u-du,v-dv)+pt(u+du,v+dv)
-    # Dark-pixel density inside the face, constrained by bilateral symmetry.
-    dark=mask & (rgba[:,:,:3].mean(axis=2)<107)
-    a,b=row(.136),row(.247)
-    left,right=max(0,int(center-.118*width)),min(w,int(center+.118*width))
-    stripe=dark[a:b,left:right]
-    if stripe.size==0 or stripe.sum()<10:raise ValueError("眼睛特征不足，请手工提供面部选区")
-    half=stripe.shape[1]//2
-    score=np.minimum(stripe[:,:half].sum(1),stripe[:,half:].sum(1))
-    score=np.convolve(score,np.ones(max(1,int(height*.026))),mode="same")
-    peak=int(np.argmax(score))
-    eye=(a+peak-top)/height+.008
-    if score[peak]<4:raise ValueError("无法定位双眼")
-    pupils=[]
-    for sign in (-1,1):
-        x=int(center+sign*.066*width)
-        start=max(0,round(x-width*.046))
-        region=dark[row(eye-.023):row(eye+.021),start:round(x+width*.046)]
-        cols=np.nonzero(region)[1]
-        if not len(cols):raise ValueError("眼睛定位不明确，请使用手动标定")
-        pupils.append(start+float(np.median(cols)))
-    center=sum(pupils)/2
-    gap=(pupils[1]-pupils[0])/(2*width)
-    if not .037<gap<.113:raise ValueError("双眼间距异常，请换正面立绘")
-    marks=dict(eyeL=rect(-gap,eye,.045,.029),eyeR=rect(gap,eye,.045,.029),
-               mouth=rect(0,eye+.052,.028,.010),pivot=pt(0,eye+.081))
-    limbs={"hip":pt(0,.59)[1]}
-    for name,sign in (("wave",-1),("right",1)):
-        arm=[(.079,.339),(.119,.344),(.163,.422),(.287,.49),(.297,.535),
-             (.24,.551),(.135,.465),(.093,.402)]
-        limbs[name+"Arm"]=[pt(sign*x,y) for x,y in arm]
-        for joint,x,y in (("Shoulder",.097,.359),("Elbow",.158,.445),("Wrist",.237,.506)):
-            limbs[name+joint]=pt(sign*x,y)
-    marks["limbs"]=limbs
-    return marks
+        rgba = np.asarray(im.convert("RGBA"))
+    mask = rgba[:, :, 3] > 100
+    h, w = mask.shape
+    yy, xx = np.nonzero(mask)
+    if len(yy) < 100 or mask.mean() > .84:
+        raise ValueError("需要透明全身立绘")
+    top, bottom = int(yy.min()), int(yy.max())
+    height = bottom - top
+    if height < 240:
+        raise ValueError("立绘高度不足")
+    # 依次匹配 Q 版比例与常规二次元立绘比例（兼容普通全身官图）
+    profiles = [
+        ((.136, .247), (.12, .24), .75, 1.0),
+        ((.055, .175), (.045, .18), .52, .65),
+    ]
+    last_err = None
+    for band, face_band, width_ratio, scale in profiles:
+        try:
+            return _estimate_portrait(rgba, mask, top, height, h, w, band, face_band, width_ratio, scale)
+        except ValueError as err:
+            last_err = err
+    raise last_err
 
 
 if __name__=="__main__":
