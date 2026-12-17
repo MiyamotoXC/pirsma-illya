@@ -134,6 +134,7 @@ internal partial class Pet {
         if(walkShortcut!=null)walkShortcut.IsChecked=roaming;
         if(muteShortcut!=null)muteShortcut.IsChecked=!sound;
         if(inputSyncShortcut!=null)inputSyncShortcut.IsChecked=inputSync;
+        if(magicWindow!=null)magicWindow.Topmost=Topmost;
         if(preferences==null)return;
         preferences.Topmost=Topmost;
         if(pinControl!=null)pinControl.IsChecked=Topmost;

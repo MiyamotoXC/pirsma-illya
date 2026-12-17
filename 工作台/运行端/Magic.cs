@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Web.Script.Serialization;
 
@@ -57,7 +59,7 @@ internal partial class Pet {
                 if(actors[0].Motion.loop || actors[2].Motion.loop || actors[1].Motion.id!="walk")throw new Exception("no break");
                 if(!TryMagic(actors[1],true))throw new Exception("group effect");
                 UpdateMotion(frameClock.Elapsed.TotalSeconds);
-                if(magicWindow==null || !magicWindow.IsOpen)throw new Exception("group overlay");
+                if(magicWindow==null || !magicWindow.IsVisible)throw new Exception("group overlay");
                 SetParty("illya");
                 if(magicWindow!=null || caster!=null)throw new Exception("overlay leaked");
                 Console.WriteLine("walk cap, group independence and cancellation passed");
@@ -70,7 +72,12 @@ internal partial class Pet {
     readonly Dictionary<string,PetMotion> magicMotions=new Dictionary<string,PetMotion>();
     Actor caster;
     PetMotion spell;
-    Popup magicWindow;
+    [DllImport("user32.dll")]
+    static extern int GetWindowLong(IntPtr hWnd,int nIndex);
+    [DllImport("user32.dll")]
+    static extern int SetWindowLong(IntPtr hWnd,int nIndex,int dwNewLong);
+
+    Window magicWindow;
     PrismEffect effect;
     DateTime nextSpell;
 
@@ -112,7 +119,7 @@ internal partial class Pet {
         return true;
     }
     void StopMagic(){
-        if(magicWindow!=null)magicWindow.IsOpen=false;
+        if(magicWindow!=null){try{magicWindow.Close();}catch(Exception){}}
         if(caster!=null && caster.Chosen==spell){
             caster.Chosen=null;
             caster.Body.ReactUntil=caster.WalkAfter=DateTime.MinValue;
@@ -138,18 +145,32 @@ internal partial class Pet {
         double top=Math.Max(work.Top+1,Math.Min(work.Bottom-height-1,y-height*.59));
         if(effect==null){
             effect=new PrismEffect(a.Person.id);
-            magicWindow=new Popup{PlacementTarget=stage,Placement=PlacementMode.Relative,AllowsTransparency=true,
-                IsHitTestVisible=false,StaysOpen=true,Focusable=false,Child=effect};
+            // 使用透明穿透 Window 替代强制置顶的 Popup，严格遵循主窗口 Topmost 置顶状态
+            magicWindow=new Window{
+                WindowStyle=WindowStyle.None,AllowsTransparency=true,Background=Brushes.Transparent,
+                ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,ShowActivated=false,
+                IsHitTestVisible=false,Focusable=false,WindowStartupLocation=WindowStartupLocation.Manual,
+                Owner=this,Topmost=Topmost,Content=effect
+            };
+            magicWindow.SourceInitialized+=delegate{
+                IntPtr hwnd=new WindowInteropHelper(magicWindow).Handle;
+                if(hwnd!=IntPtr.Zero){
+                    const int GWL_EXSTYLE=-20;
+                    const int WS_EX_TRANSPARENT=0x20,WS_EX_TOOLWINDOW=0x80,WS_EX_NOACTIVATE=0x08000000;
+                    SetWindowLong(hwnd,GWL_EXSTYLE,GetWindowLong(hwnd,GWL_EXSTYLE)|WS_EX_TRANSPARENT|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE);
+                }
+            };
         }
+        magicWindow.Topmost=Topmost;
+        magicWindow.Width=w;magicWindow.Height=height;
+        magicWindow.Left=left;magicWindow.Top=top;
         effect.Width=w;effect.Height=height;
-        magicWindow.HorizontalOffset=left-origin.X;
-        magicWindow.VerticalOffset=top-origin.Y;
         effect.Center=new Point(x-left,y-top+spell.Sample("y",a.Progress,0));
         effect.SizeUnit=h;
         effect.Direction=direction;
         effect.Progress=a.Progress;
         effect.InvalidateVisual();
-        if(!magicWindow.IsOpen)magicWindow.IsOpen=true;
+        if(!magicWindow.IsVisible)magicWindow.Show();
     }
 
     // One transparent, input-pass-through overlay, sized only to the visible spell.
