@@ -383,7 +383,25 @@ internal sealed class StudioApp {
         Part<MenuItem>("imgCtxDelete").Click += (s, e) => DeleteSelectedImages();
         Part<Button>("delImgBtn").Click += (s, e) => DeleteSelectedImages();
 
-        // 第一步：上传图片
+        // 第一步：上传本地 / 一键搜索 双段切换
+        Action<bool> switchArtTab = isLocal => {
+            Part<StackPanel>("artLocalPanel").Visibility = isLocal ? Visibility.Visible : Visibility.Collapsed;
+            Part<StackPanel>("artSearchPanel").Visibility = isLocal ? Visibility.Collapsed : Visibility.Visible;
+            var bLocal = Part<Button>("artTabLocalBtn");
+            var bSearch = Part<Button>("artTabSearchBtn");
+            var activeFg = new SolidColorBrush(Color.FromRgb(182, 46, 108));
+            var normalFg = new SolidColorBrush(Color.FromRgb(122, 101, 130));
+            bLocal.Background = isLocal ? Brushes.White : Brushes.Transparent;
+            bLocal.Foreground = isLocal ? activeFg : normalFg;
+            bLocal.FontWeight = isLocal ? FontWeights.SemiBold : FontWeights.Normal;
+            bSearch.Background = isLocal ? Brushes.Transparent : Brushes.White;
+            bSearch.Foreground = isLocal ? normalFg : activeFg;
+            bSearch.FontWeight = isLocal ? FontWeights.Normal : FontWeights.SemiBold;
+        };
+        Part<Button>("artTabLocalBtn").Click += (s, e) => switchArtTab(true);
+        Part<Button>("artTabSearchBtn").Click += (s, e) => switchArtTab(false);
+
+        // 第一步（上传本地）：上传图片
         Part<Button>("uploadArtBtn").Click += (s, e) => {
             var dlg = new OpenFileDialog { Multiselect = true, Filter = "图片文件|*.png;*.jpg;*.jpeg;*.webp;*.bmp" };
             if (dlg.ShowDialog(win) != true) return;
@@ -445,6 +463,32 @@ internal sealed class StudioApp {
             }
         };
 
+        // 第三步：文字修改生图（基于左侧当前预览图，按文字描述重绘并实时更新左侧预览）
+        Part<Button>("editArtBtn").Click += (s, e) => {
+            string srcRel = !string.IsNullOrEmpty(artStageFile) ? artStageFile : artOriginFile;
+            if (string.IsNullOrEmpty(srcRel)) { Info("请先上传或搜索选择一张参考图片"); return; }
+            string instruction = Part<TextBox>("editArtPromptBox").Text.Trim();
+            if (string.IsNullOrEmpty(instruction)) { Info("请输入想要修改的画面文字描述"); return; }
+            bool toChibi = Part<CheckBox>("chibiToggle").IsChecked == true;
+            RunAction("正在按文字要求修改生图（可随时点击右下角取消）...", new Dictionary<string, object> {
+                { "action", "edit_image_by_text" },
+                { "product", currentProduct },
+                { "role", currentRole },
+                { "file", srcRel },
+                { "instruction", instruction },
+                { "name", Part<TextBox>("charNameBox").Text.Trim() },
+                { "chibi", toChibi },
+                { "commit", false },
+            }, res => {
+                string outFile = Str(res, "file");
+                string outPath = Str(res, "path");
+                ApplyState(res["state"] as Dictionary<string, object>);
+                if (!string.IsNullOrEmpty(outFile) && File.Exists(outPath))
+                    SetArtPreview(outFile, outPath, toChibi ? "chibi" : "edited", false);
+                SetStatus("已生成修改预览，满意请点击左侧「4 保存桌宠形象」");
+            });
+        };
+
         // 重置回原图
         Part<Button>("resetArtBtn").Click += (s, e) => {
             if (string.IsNullOrEmpty(artOriginFile) || !File.Exists(artOriginPath)) return;
@@ -452,11 +496,11 @@ internal sealed class StudioApp {
             SetStatus("已重置为原图预览");
         };
 
-        // 第三步：设定桌宠形象（带保存确认弹窗）
+        // 第四步：保存桌宠形象（带保存确认弹窗）
         Part<Button>("applyArtBtn").Click += (s, e) => {
             if (string.IsNullOrEmpty(artStageFile)) { Info("左侧暂无预览形象，请先上传或选择图片"); return; }
-            string modeLabel = artStageMode == "chibi" ? "Q 版形象" : (artStageMode == "extracted" ? "提取后透明形象" : "当前原图");
-            if (!ConfirmDialog("确认设定桌宠形象", "将使用左侧当前的「" + modeLabel + "」保存为桌宠的正式形象，确认保存吗？", "确认保存"))
+            string modeLabel = artStageMode == "chibi" ? "Q 版形象" : (artStageMode == "edited" ? "文字修改后形象" : (artStageMode == "extracted" ? "提取后透明形象" : "当前原图"));
+            if (!ConfirmDialog("确认保存桌宠形象", "将使用左侧当前的「" + modeLabel + "」保存为桌宠的正式形象，确认保存吗？", "确认保存"))
                 return;
             RunAction("正在保存桌宠形象...", new Dictionary<string, object> {
                 { "action", "set_portrait" },
@@ -1195,6 +1239,10 @@ internal sealed class StudioApp {
                 badgeText.Text = "Q 版";
                 badge.Background = (Brush)conv.ConvertFromString("#FCE3EE");
                 badgeText.Foreground = (Brush)conv.ConvertFromString("#B62E6C");
+            } else if (artStageMode == "edited") {
+                badgeText.Text = "AI 修改";
+                badge.Background = (Brush)conv.ConvertFromString("#EAE4FA");
+                badgeText.Foreground = (Brush)conv.ConvertFromString("#6A3CA8");
             } else if (artStageMode == "extracted") {
                 badgeText.Text = "已提取";
                 badge.Background = (Brush)conv.ConvertFromString("#DFF5EA");

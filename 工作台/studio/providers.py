@@ -314,6 +314,98 @@ def stylize_chibi(role, image, name="", extra_prompt="", commit=True):
     return transparent_rel
 
 
+# 中文文字改图常用视觉词汇到 SDXL 标签映射
+EDIT_PROMPT_HINTS = [
+    ("樱粉", "sakura pink"), ("粉色", "pink"), ("粉裙", "pink dress"), ("红裙", "red dress"),
+    ("蓝裙", "blue dress"), ("白裙", "white dress"), ("黑裙", "black dress"), ("连衣裙", "dress"),
+    ("女仆装", "maid outfit"), ("女仆", "maid outfit"), ("校服", "school uniform"), ("水手服", "sailor uniform"),
+    ("和服", "kimono"), ("浴衣", "yukata"), ("魔法少女", "magical girl outfit"), ("哥特", "gothic lolita dress"),
+    ("斗篷", "cape"), ("外套", "jacket"), ("毛衣", "sweater"), ("短裤", "shorts"), ("百褶裙", "pleated skirt"),
+    ("双马尾", "twintails"), ("单马尾", "ponytail"), ("短发", "short hair"), ("长发", "long hair"),
+    ("银发", "silver hair"), ("白发", "white hair"), ("黑发", "black hair"), ("金发", "blonde hair"), ("粉发", "pink hair"),
+    ("蓝发", "blue hair"), ("紫发", "purple hair"), ("红瞳", "red eyes"), ("蓝瞳", "blue eyes"), ("紫瞳", "purple eyes"),
+    ("金瞳", "golden eyes"), ("绿瞳", "green eyes"), ("眼镜", "glasses"), ("猫耳", "cat ears"), ("兔耳", "rabbit ears"),
+    ("蝴蝶结", "ribbon bow"), ("帽子", "hat"), ("贝雷帽", "beret"), ("王冠", "crown"), ("发卡", "hairclip"),
+    ("魔杖", "holding magic wand"), ("抱偶", "holding stuffed toy"), ("兔子玩偶", "holding stuffed rabbit"),
+    ("微笑", "gentle smile"), ("开心", "happy smile"), ("大笑", "open mouth smile"), ("害羞", "blush shy"),
+    ("眨眼", "wink"), ("挥手", "waving hand"), ("比心", "heart hands"), ("丝袜", "thighhighs"), ("白袜", "white socks"),
+]
+
+
+def _instruction_to_sdxl_tags(instruction, char_name="", work="", chibi=True):
+    import online
+    req = (instruction or "").strip()
+    if online.status().get("enabled"):
+        try:
+            prompt = (
+                f"把下面对二次元桌宠角色「{char_name}」的画面修改要求翻译为简洁的 Danbooru 英文标签（不超过 22 个词，逗号分隔，不要解释）：\n"
+                f"修改要求：{req}"
+            )
+            raw = online.request_text(prompt, task="dialogue").strip().splitlines()[0]
+            if raw:
+                return raw[:180]
+        except Exception:
+            pass
+    base_char = next((tags for pat, tags in DANBOORU_CHARACTER_TAGS if re.search(pat, f"{char_name} {work}", re.I)), "1girl, solo")
+    # 取前 4 个核心身份标签 + 用户修改词标签，避免超出 CLIP 77 token 限制
+    core = ", ".join([p.strip() for p in base_char.split(",")[:4]])
+    edits = [en for zh, en in EDIT_PROMPT_HINTS if zh in req]
+    # 保留用户直接输入的英文关键词
+    ascii_words = re.findall(r"[A-Za-z][A-Za-z0-9 _-]{1,24}", req)
+    all_tags = [core] + edits + [w.strip() for w in ascii_words]
+    if not chibi:
+        all_tags.append("anime illustration")
+    return ", ".join(dict.fromkeys(t for t in all_tags if t))
+
+
+def edit_image_by_text(role, image, instruction, name="", chibi=True, commit=False):
+    """基于当前预览立绘按用户文字描述进行本地 Animagine XL 4.0 图生图修改，并提取透明形象。"""
+    import online
+    req = (instruction or "").strip()
+    if not req:
+        raise ValueError("请输入想要修改的画面文字描述，例如：换上粉色连衣裙、戴猫耳、开心微笑")
+    src = inside(lib.ROOT, image)
+    if not src.is_file():
+        raise FileNotFoundError(src)
+
+    d = draft(role)
+    char_name = (name or d.get("name") or role).strip()
+    prompt = _instruction_to_sdxl_tags(req, char_name=char_name, work=d.get("work", ""), chibi=chibi)
+    env_extra = {
+        "PET_CHIBI_USE_REF_IMG": "1",
+        "PET_CHIBI_STRENGTH": "0.62",
+    }
+    for k in ("PET_CHIBI_LORA", "PET_CHIBI_LORA_SCALE", "PET_CHIBI_TRIGGER", "PET_CHIBI_SEED"):
+        v = online.env_value(k, "")
+        if v:
+            env_extra[k] = v
+
+    with tempfile.TemporaryDirectory() as work_dir:
+        output = Path(work_dir) / "edited.png"
+        python = PROJECT / ".engine/Scripts/python.exe"
+        proc = subprocess.run(
+            [str(python), str(STUDIO / "local_models.py"), "chibi", prompt, str(output), str(src)],
+            capture_output=True, encoding="utf8", errors="replace",
+            env=dict(os.environ, PYTHONIOENCODING="utf-8", **env_extra),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if proc.returncode:
+            raise RuntimeError(proc.stderr[-900:] or "文字修改生图失败")
+        raw_rel = import_picture(output, [char_name], "文字改图", title=req[:40], original=image)
+    transparent_rel = lib.extract_portrait(role, raw_rel)
+    from PIL import Image
+    t_path = inside(lib.ROOT, transparent_rel)
+    with Image.open(t_path) as im:
+        im = im.convert("RGBA")
+        if im.height < 1300:
+            scale = 1448 / max(im.height, 1)
+            im = im.resize((int(im.width * scale), 1448), Image.Resampling.LANCZOS)
+            im.save(t_path)
+    if commit:
+        update(role, image=transparent_rel, model="", chibiReady=bool(chibi))
+    return transparent_rel
+
+
 def translate(text):
     if not os.environ.get("PET_LLM_URL"):
         with tempfile.TemporaryDirectory() as work:

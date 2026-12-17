@@ -300,6 +300,19 @@ def handle(req):
         )
         return dict(file=out, path=str(lib.inside(lib.ROOT, out)), state=_get_state(role))
 
+    if action == "edit_image_by_text":
+        rel = str(req.get("file", "")).strip() or lib.draft(role).get("image", "")
+        if not rel:
+            raise ValueError("请先上传或选择一张参考图片")
+        out = api.edit_image_by_text(
+            role, rel,
+            instruction=str(req.get("instruction", "")).strip(),
+            name=str(req.get("name", "")).strip(),
+            chibi=bool(req.get("chibi", True)),
+            commit=bool(req.get("commit", False)),
+        )
+        return dict(file=out, path=str(lib.inside(lib.ROOT, out)), state=_get_state(role))
+
     if action == "delete_images":
         files = req.get("files") or []
         res = lib.delete_pictures(files)

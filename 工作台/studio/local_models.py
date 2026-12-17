@@ -169,8 +169,10 @@ def _draw_chibi_sdxl(prompt, target, source=None):
         generator=generator,
     )
     if use_img2img:
-        canvas, strength = _prepare_chibi_canvas(source, target_size=(896, 1152))
-        options.update(image=canvas, strength=strength)
+        canvas, default_strength = _prepare_chibi_canvas(source, target_size=(896, 1152))
+        env_str = os.environ.get("PET_CHIBI_STRENGTH", "").strip()
+        strength = float(env_str) if env_str else default_strength
+        options.update(image=canvas, strength=max(0.25, min(0.85, strength)))
     else:
         options.update(width=896, height=1152)
 
