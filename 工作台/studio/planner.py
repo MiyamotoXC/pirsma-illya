@@ -53,7 +53,8 @@ def research_character(name, work="", persona="", tier="free", allow_fallback=Tr
 
     st = online.status()
     vip_ready = tier == "paid" and st["enabled"] and st["configured"] and st["key_present"]
-    public_hits = _lookup_public_character(name, work) if tier == "paid" else []
+    # Free tier also supports searching character name & IP (without downloading images/audio)
+    public_hits = _lookup_public_character(name, work)
 
     if vip_ready:
         ref_notes = json.dumps(public_hits, ensure_ascii=False) if public_hits else "无公开检索摘要"
@@ -96,10 +97,16 @@ def research_character(name, work="", persona="", tier="free", allow_fallback=Tr
 
     # Local / fallback blueprint
     exists_known = bool(public_hits)
+    detected_work = work or (public_hits[0]["title"] if public_hits else "原创角色")
+    detected_persona = persona or (
+        (public_hits[0].get("summary") or "")[:60].strip()
+        if public_hits and public_hits[0].get("summary")
+        else "元气温柔、喜欢陪伴聊天，语气自然亲切"
+    )
     match_note = (
-        f"检索到公开条目：{public_hits[0]['title']}（{public_hits[0]['source']}）"
+        f"已检索到角色/IP：{public_hits[0]['title']}（{public_hits[0]['source']}），未填性格时已默认采用原设"
         if public_hits
-        else ("免费本地模式未联网检索；你可直接编辑下方人设与台词方案" if tier == "free" else "未命中公开角色词条，已按原创角色生成基础方案")
+        else "未检索到公开词条，已按自定义/原创角色生成基础方案"
     )
     dialogue_plan = []
     scene_emotions = {
@@ -121,8 +128,8 @@ def research_character(name, work="", persona="", tier="free", allow_fallback=Tr
         exists_known=exists_known,
         match_note=match_note,
         name=name,
-        work=work or ("原创角色" if not exists_known else ""),
-        persona=persona or "元气温柔、喜欢陪伴聊天，语气自然亲切",
+        work=detected_work,
+        persona=detected_persona,
         portrait_prompt=(
             f"chibi anime full body standing character portrait of {name} ({work or 'original'}), "
             "front view, arms slightly apart, clean white background, crisp lineart, game sprite"

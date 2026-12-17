@@ -204,6 +204,7 @@ internal partial class Pet {
         }else if(settingsPage==1){
             muteControl=Switch("静音",!sound,SetMute);
             Row(p,"静音","同时关闭角色语音和时钟铃声，保留字幕与动作",muteControl);
+            Row(p,"其他应用使用时自动静音","检测到游戏、视频等其他应用全屏或播放音频时自动静音角色语音（排除 Wallpaper Engine，闹钟提醒不受影响）",Switch("自动静音",autoMute,delegate(bool v){autoMute=v;if(v && ShouldAutoMuteVoice())StopVoice();}));
             Row(p,"特殊语音","由当前阵容中的角色播放",Group(
                 Choice("分时问候",delegate{opening=false;Welcome(false);}),
                 Choice("生日祝福",delegate{Speak(NextSpeaker(),"birthday");}),

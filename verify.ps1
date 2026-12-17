@@ -37,7 +37,8 @@ try {
 
     $exe = (Resolve-Path -LiteralPath '产品\魔伊\桌宠.exe').Path
     if (-not $SkipBuild) {
-        Write-Output "`n=== [2/3] 编译运行端模板与魔伊正式版 ==="
+        Write-Output "`n=== [2/3] 编译工作台应用、运行端模板与魔伊正式版 ==="
+        & '.\工作台\运行端\build-studio.ps1'
         & '.\工作台\运行端\build.ps1'
         & '.\工作台\运行端\build.ps1' -Output $exe
     }

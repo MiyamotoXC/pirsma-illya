@@ -270,7 +270,7 @@ internal partial class Pet {
         PositionSubtitle();
         Say(actor.Person.name+" · "+line.text+(notice==null?"":"\n"+notice));
         bubbleUntil=DateTime.UtcNow.AddSeconds(Math.Max(5,Math.Max(line.seconds+.5,line.text.Length*.32)));
-        if(!sound || preview)return;
+        if(!sound || preview || ShouldAutoMuteVoice())return;
         int version=voiceVersion;
         try{
             var clip=await Task.Run(delegate{

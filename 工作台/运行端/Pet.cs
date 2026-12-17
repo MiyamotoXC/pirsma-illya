@@ -60,7 +60,7 @@ internal partial class Pet : Window
         ResizeMode=ResizeMode.NoResize; Topmost=Flag("top",true);
         zoom=Math.Max(.5,Math.Min(2.5,Number("zoomV2",1)));
         walkSpeed=Math.Max(.5,Math.Min(2,Number("walkSpeed",1)));
-        roaming=Flag("walk",false); holiday=Flag("holiday",true); sound=testParty==null && Flag("voice",true);
+        roaming=Flag("walk",false); holiday=Flag("holiday",true); sound=testParty==null && Flag("voice",true); autoMute=Flag("autoMute",true);
         birthdayMonth=(int)Number("birthdayMonth",0);
         birthdayDay=(int)Number("birthdayDay",0);
         string birthdayStamp;
@@ -181,7 +181,7 @@ internal partial class Pet : Window
         StoreGroupPositions();
         try {
             Directory.CreateDirectory(Path.GetDirectoryName(settings));
-            var lines=new[]{"clockTone="+toneIndex,"clockLevel="+level,"openMeteoOptIn="+(locate?1:0),"welcomeIndex="+welcomeIndex,"top="+(Topmost?1:0),"walk="+(roaming?1:0),"walkSpeed="+walkSpeed.ToString(CultureInfo.InvariantCulture),"holiday="+(holiday?1:0),"voice="+(sound?1:0),"party="+party,"zoomV2="+zoom.ToString(CultureInfo.InvariantCulture),"x="+singlePosition.X.ToString(CultureInfo.InvariantCulture),"y="+singlePosition.Y.ToString(CultureInfo.InvariantCulture),"birthdayMonth="+birthdayMonth,"birthdayDay="+birthdayDay,"birthdayGreeting="+lastBirthdayGreeting.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)}.Concat(prefs.Where(p=>p.Key.StartsWith("actor.",StringComparison.Ordinal)).Select(p=>p.Key+"="+p.Value));
+            var lines=new[]{"clockTone="+toneIndex,"clockLevel="+level,"openMeteoOptIn="+(locate?1:0),"welcomeIndex="+welcomeIndex,"top="+(Topmost?1:0),"walk="+(roaming?1:0),"walkSpeed="+walkSpeed.ToString(CultureInfo.InvariantCulture),"holiday="+(holiday?1:0),"voice="+(sound?1:0),"autoMute="+(autoMute?1:0),"party="+party,"zoomV2="+zoom.ToString(CultureInfo.InvariantCulture),"x="+singlePosition.X.ToString(CultureInfo.InvariantCulture),"y="+singlePosition.Y.ToString(CultureInfo.InvariantCulture),"birthdayMonth="+birthdayMonth,"birthdayDay="+birthdayDay,"birthdayGreeting="+lastBirthdayGreeting.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)}.Concat(prefs.Where(p=>p.Key.StartsWith("actor.",StringComparison.Ordinal)).Select(p=>p.Key+"="+p.Value));
             string tmp=settings+".tmp";
             File.WriteAllLines(tmp,lines);
             if(File.Exists(settings))File.Replace(tmp,settings,null);
@@ -212,7 +212,8 @@ internal partial class Pet : Window
         lastFrame=frame;
         if(production && !leaving)CheckWelcome(frame);
         if(leaving || opening){
-            Animate(frame);
+            if(production && !leaving)PollAutoMute(now);
+        Animate(frame);
             return;
         }
         if(audition!=null){
@@ -237,6 +238,7 @@ internal partial class Pet : Window
             CheckProximity(now);
             ScheduleRoaming(now);
         }
+        if(production && !leaving)PollAutoMute(now);
         Animate(frame);
         if(now>bubbleUntil)bubble.Visibility=Visibility.Collapsed;
         MoveWalkingActors(elapsed);

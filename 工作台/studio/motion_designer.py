@@ -13,6 +13,25 @@ import online
 
 MAX_SPECIAL_MOTIONS = 10
 BASIC_MOTION_IDS = frozenset({"walk", "wave", "sit", "sideLay", "duckSit"})
+BASIC_MOTION_LABELS = [
+    ("idle", "站立"),
+    ("walk", "走动"),
+    ("wave", "挥手"),
+    ("sit", "坐立"),
+    ("sideLay", "躺下"),
+]
+
+
+def list_motions_zh(product=""):
+    """Return all motions with Chinese display labels for the Studio UI."""
+    target = motions_path(product)
+    items = lib.read(target) if target.is_file() else lib.read(lib.STUDIO / "motions.json")
+    result = []
+    for m in items:
+        mid = str(m.get("id", ""))
+        label = str(m.get("label") or mid)
+        result.append(dict(id=mid, label=label, seconds=m.get("seconds", 2.0), is_custom=mid.startswith("custom_")))
+    return result
 
 # Safe physical bounds and neutral rest value per track
 TRACK_SPEC = {
