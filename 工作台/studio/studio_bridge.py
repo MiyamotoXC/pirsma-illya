@@ -157,7 +157,7 @@ def handle(req):
     if action == "search_character":
         name = str(req.get("name", "")).strip()
         persona = str(req.get("persona", "")).strip()
-        tier = "paid" if (lib.is_dev_mode() or online.status().get("enabled")) else "free"
+        tier = "paid" if online.status().get("enabled") else "free"
         plan = planner.research_character(name, persona=persona, tier=tier, allow_fallback=True)
         return dict(plan=plan, state=_get_state(role))
 
@@ -172,22 +172,34 @@ def handle(req):
         name = str(req.get("name", "")).strip()
         if not name:
             raise ValueError("请先填写桌宠名字")
-        lib.update(role, name=name, persona=str(req.get("persona", "")).strip())
+        persona = str(req.get("persona", "")).strip()
+        lib.update(role, name=name, persona=persona)
         d = lib.draft(role)
+        tier = "paid" if online.status().get("enabled") else "free"
+        # 开发者版缺立绘/语音时直接走全自动生成流水线，无需手动补素材
         if not d.get("image"):
-            raise ValueError("请先在「形象」页面上传并选择一张角色立绘")
+            if not lib.is_dev_mode():
+                raise ValueError("请先在「形象」页面上传并选择一张角色立绘")
+            res = pipeline.run_workflow(
+                product=lib.BASE.name,
+                role=role,
+                name=name,
+                persona=persona,
+                tier=tier,
+                skip_verify=True,
+                allow_fallback=True,
+                force=True,
+            )
+            return dict(version=res["output"]["version"], exePath=res["output"]["exe"], state=_get_state(role))
         if not d.get("model"):
-            try:
-                lib.auto_rig(role)
-            except Exception:
-                pass
+            lib.auto_rig(role)
         if not lib.draft(role).get("lines"):
             with tempfile.TemporaryDirectory() as td:
                 wav = Path(td) / "startup.wav"
                 pipeline._make_placeholder_wav(wav)
                 lib.add_voice(role, wav, f"你好呀，我是{name}！", scene="startup", japanese="こんにちは！", origin="默认提示音")
         version = lib.publish(role)
-        return dict(version=version, state=_get_state(role))
+        return dict(version=version, exePath=str(lib.BASE / "桌宠.exe"), state=_get_state(role))
 
     if action == "upload_images":
         files = req.get("files") or []
@@ -217,12 +229,12 @@ def handle(req):
         return dict(file=out, state=_get_state(role))
 
     if action == "search_images":
-        tier = "paid" if (lib.is_dev_mode() or online.status().get("enabled")) else "free"
+        tier = "paid" if online.status().get("enabled") else "free"
         res = api.vip_search_images(role, req.get("name") or role, req.get("requirement", ""), count=int(req.get("count", 10)), tier=tier)
         return dict(result=res, state=_get_state(role))
 
     if action == "search_audio":
-        tier = "paid" if (lib.is_dev_mode() or online.status().get("enabled")) else "free"
+        tier = "paid" if online.status().get("enabled") else "free"
         res = api.vip_search_audio(role, req.get("name") or role, req.get("requirement", ""), tier=tier)
         return dict(result=res, state=_get_state(role))
 
@@ -275,7 +287,7 @@ def handle(req):
         desc = str(req.get("description", "")).strip()
         sec_raw = str(req.get("seconds", "")).strip()
         sec = float(sec_raw) if sec_raw else None
-        tier = "paid" if (lib.is_dev_mode() or online.status().get("enabled")) else "free"
+        tier = "paid" if online.status().get("enabled") else "free"
         designed = motion_designer.design_motion(desc, seconds=sec, loop=bool(req.get("loop", False)), tier=tier, allow_fallback=True)
         saved = motion_designer.save_motion(designed["motion"])
         return dict(motion=saved["motion"], provider=designed["provider"], state=_get_state(role))

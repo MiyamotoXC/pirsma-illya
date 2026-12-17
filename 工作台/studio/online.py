@@ -7,11 +7,53 @@ import library as lib
 
 CONFIG = lib.WORKBENCH/"在线模型.local.json"
 TEMPLATE = lib.WORKBENCH/"在线模型.example.json"
+ENV_FILE = lib.PROJECT/".env"
 TEXT = ("dialogue", "emotion", "translation")
 
 
+def _read_env_file():
+    """读取项目根目录 .env 中的键值对（不覆盖进程已设置的环境变量）。"""
+    values = {}
+    if not ENV_FILE.is_file():
+        return values
+    for raw in ENV_FILE.read_text("utf-8-sig").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        k = k.strip()
+        v = v.strip().strip('"').strip("'")
+        if k:
+            values[k] = v
+    return values
+
+
+def env_value(key, default=""):
+    """优先读取系统环境变量，其次读取项目根目录 .env。"""
+    val = os.getenv(key)
+    if val is not None and val != "":
+        return val
+    return _read_env_file().get(key, default)
+
+
 def settings():
-    return lib.read(CONFIG if CONFIG.exists() else TEMPLATE)
+    cfg = dict(lib.read(CONFIG if CONFIG.exists() else TEMPLATE))
+    use_api = env_value("PET_USE_API", "").strip().lower()
+    if use_api in ("1", "true", "yes", "on"):
+        cfg["enabled"] = True
+    elif use_api in ("0", "false", "no", "off"):
+        cfg["enabled"] = False
+    ep = env_value("PET_API_ENDPOINT", "").strip()
+    if ep:
+        cfg["endpoint"] = ep
+    md = env_value("PET_API_MODEL", "").strip()
+    if md:
+        cfg["model"] = md
+    # 同步可选搜索密钥到当前进程环境，方便 providers.discover 直接读取
+    brave = _read_env_file().get("BRAVE_SEARCH_API_KEY", "").strip()
+    if brave and not os.getenv("BRAVE_SEARCH_API_KEY"):
+        os.environ["BRAVE_SEARCH_API_KEY"] = brave
+    return cfg
 
 
 def endpoint(value):
@@ -22,11 +64,15 @@ def endpoint(value):
     return u
 
 
+def _resolve_key(cfg):
+    return os.getenv("PET_ONLINE_API_KEY") or env_value("PET_API_KEY", "") or cfg.get("api_key", "")
+
+
 def status():
     cfg = settings()
     return dict(enabled=cfg.get("enabled") is True, model=cfg.get("model",""),
                 configured=bool(cfg.get("endpoint") and cfg.get("model")),
-                key_present=bool(os.getenv("PET_ONLINE_API_KEY") or cfg.get("api_key")),
+                key_present=bool(_resolve_key(cfg)),
                 supported=list(TEXT))
 
 
@@ -47,7 +93,7 @@ def request_text(text, task="dialogue"):
     if task not in TEXT or not isinstance(text,str) or not 0 < len(text.strip()) <= 8000:
         raise ValueError("任务类型或文本长度无效")
     model = cfg.get("routes",{}).get(task) or cfg.get("model")
-    key = os.getenv("PET_ONLINE_API_KEY") or cfg.get("api_key")
+    key = _resolve_key(cfg)
     if not key or not model:
         raise ValueError("缺少模型名或密钥")
     dest = endpoint(cfg.get("endpoint",""))

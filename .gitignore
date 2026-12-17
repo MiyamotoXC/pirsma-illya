@@ -6,6 +6,7 @@ __pycache__/
 .venv/
 
 # 本机密钥配置
+.env
 在线模型.local.json
 
 # 大体积本地模型与训练环境

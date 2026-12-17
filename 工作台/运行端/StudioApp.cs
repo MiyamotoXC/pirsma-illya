@@ -97,10 +97,11 @@ internal sealed class StudioApp {
         for (int i = 5; i >= 1; i--) ratingBox.Items.Add(i + " 分");
         ratingBox.SelectedIndex = 0;
 
-        // 区分开发者极简模式与用户版提示
+        // 区分开发者极简一键模式与用户分发版
         if (IsUserEdition) {
             Part<TextBlock>("editionText").Text = "免费版";
             Part<Button>("vipBtn").Content = "VIP 版";
+            Part<Button>("publishBtn").Content = "生成并发布桌宠";
             Part<TextBlock>("charHintText").Text = "性格留空将自动检索原设；免费版请自行上传本地形象与音频。";
             Part<Border>("imgVipTag").Visibility = Visibility.Visible;
             Part<TextBlock>("imgSearchHint").Text = "VIP 可按描述智能搜图并下载（最多 99 张）。";
@@ -109,8 +110,9 @@ internal sealed class StudioApp {
             Part<TextBlock>("audioVipHint").Visibility = Visibility.Visible;
             Part<Border>("motionQuotaPill").Visibility = Visibility.Visible;
         } else {
-            Part<TextBlock>("editionText").Text = "开发版";
-            Part<Button>("vipBtn").Content = "模型配置";
+            Part<TextBlock>("editionText").Text = "开发版 · 本地";
+            Part<Button>("vipBtn").Content = "编辑 .env";
+            Part<Button>("publishBtn").Content = "一键生成并启动";
             Part<TextBlock>("charHintText").Text = "";
             Part<TextBlock>("charHintText").Visibility = Visibility.Collapsed;
         }
@@ -159,7 +161,10 @@ internal sealed class StudioApp {
             if (Directory.Exists(dir)) Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
         };
         Part<Button>("launchBtn").Click += (s, e) => OnLaunchPet();
-        Part<Button>("vipBtn").Click += (s, e) => OpenVipDialog();
+        Part<Button>("vipBtn").Click += (s, e) => {
+            if (IsUserEdition) OpenVipDialog();
+            else OpenEnvFile();
+        };
 
         // 角色页（实时模糊搜索联想 + 按钮检索）
         suggestTimer.Tick += (s, e) => {
@@ -205,7 +210,7 @@ internal sealed class StudioApp {
             }, data => { ApplyState(data); SetStatus("角色设定已保存"); });
         };
         Part<Button>("publishBtn").Click += (s, e) => {
-            RunAction("正在生成并发布桌宠...", new Dictionary<string, object> {
+            RunAction(IsUserEdition ? "正在生成并发布桌宠..." : "正在一键生成并启动桌宠...", new Dictionary<string, object> {
                 { "action", "publish_character" },
                 { "product", currentProduct },
                 { "role", currentRole },
@@ -213,8 +218,14 @@ internal sealed class StudioApp {
                 { "persona", Part<TextBox>("charPersonaBox").Text.Trim() },
             }, res => {
                 ApplyState(res["state"] as Dictionary<string, object>);
-                SetStatus("发布完成");
-                Info("桌宠已发布完成，点击左侧「启动桌宠」即可使用。");
+                if (!IsUserEdition) {
+                    string exe = Str(res, "exePath");
+                    if (File.Exists(exe)) Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true });
+                    SetStatus("已生成并启动：" + currentProduct);
+                } else {
+                    SetStatus("发布完成");
+                    Info("桌宠已发布完成，点击左侧「启动桌宠」即可使用。");
+                }
             });
         };
 
@@ -499,6 +510,15 @@ internal sealed class StudioApp {
         });
     }
 
+    void OpenEnvFile() {
+        string envPath = Path.Combine(projectRoot, ".env");
+        string examplePath = Path.Combine(projectRoot, ".env.example");
+        if (!File.Exists(envPath) && File.Exists(examplePath)) File.Copy(examplePath, envPath);
+        if (!File.Exists(envPath)) File.WriteAllText(envPath, "PET_USE_API=0\r\nPET_API_ENDPOINT=\r\nPET_API_MODEL=\r\nPET_API_KEY=\r\n", Encoding.UTF8);
+        Process.Start(new ProcessStartInfo("notepad.exe", "\"" + envPath + "\"") { UseShellExecute = true });
+        SetStatus("修改 .env 中 PET_USE_API=1 可接入云端 API，保存后直接生效");
+    }
+
     void OnLaunchPet() {
         if (state == null || !(state.ContainsKey("published") && Convert.ToBoolean(state["published"]))) {
             Info("当前作品尚未发布，请先在「角色」页点击「生成并发布桌宠」。");
@@ -617,13 +637,15 @@ internal sealed class StudioApp {
             int rIdx = roleItems.FindIndex(r => Str(r, "id") == currentRole);
             if (rIdx >= 0) tBox.SelectedIndex = rIdx;
 
-            // 版本标签
+            // 版本与引擎标签
+            bool apiOn = IsOnlineEnabled();
             if (IsUserEdition) {
-                bool vip = IsOnlineEnabled();
-                Part<TextBlock>("editionText").Text = vip ? "VIP 版" : "免费版";
-                Part<Border>("editionPill").Background = (Brush)new BrushConverter().ConvertFromString(vip ? "#FFF3DF" : "#DDF4E9");
-                Part<TextBlock>("editionText").Foreground = (Brush)new BrushConverter().ConvertFromString(vip ? "#B06808" : "#1E7B53");
+                Part<TextBlock>("editionText").Text = apiOn ? "VIP 版" : "免费版";
+            } else {
+                Part<TextBlock>("editionText").Text = apiOn ? "开发版 · API" : "开发版 · 本地";
             }
+            Part<Border>("editionPill").Background = (Brush)new BrushConverter().ConvertFromString(apiOn ? "#FFF3DF" : "#DDF4E9");
+            Part<TextBlock>("editionText").Foreground = (Brush)new BrushConverter().ConvertFromString(apiOn ? "#B06808" : "#1E7B53");
 
             // 角色页
             Part<TextBox>("charNameBox").Text = Str(data, "name");
