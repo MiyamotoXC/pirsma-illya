@@ -1,20 +1,50 @@
 {
   "illya": {
-    "chinY": 0.3157,
+    "chinY": 0.3137,
+    "waistY": 0.5144,
     "faceCenterX": 0.5087,
     "faceWidth": 0.419,
-    "eyeY": 0.2517
+    "eyeY": 0.2517,
+    "shoulderLeftX": 0.4166,
+    "shoulderRightX": 0.6009,
+    "shoulderY": 0.386,
+    "skinColor": "#F9E6D9",
+    "skinShade": "#E5D4C8",
+    "sleeveColor": "#FBE5DA",
+    "sleeveShade": "#DDCAC0",
+    "cuffColor": "#FCA9BF",
+    "outlineColor": "#703D43"
   },
   "kuro": {
     "chinY": 0.3009,
+    "waistY": 0.4909,
     "faceCenterX": 0.5064,
     "faceWidth": 0.2252,
-    "eyeY": 0.2048
+    "eyeY": 0.2048,
+    "shoulderLeftX": 0.3964,
+    "shoulderRightX": 0.6164,
+    "shoulderY": 0.3559,
+    "skinColor": "#FFECDF",
+    "skinShade": "#F2D7C6",
+    "sleeveColor": "#FFF4F8",
+    "sleeveShade": "#E6D5DF",
+    "cuffColor": "#C83A77",
+    "outlineColor": "#6A4556"
   },
   "miyu": {
-    "chinY": 0.2971,
+    "chinY": 0.2951,
+    "waistY": 0.5028,
     "faceCenterX": 0.5009,
     "faceWidth": 0.2053,
-    "eyeY": 0.2326
+    "eyeY": 0.2326,
+    "shoulderLeftX": 0.4259,
+    "shoulderRightX": 0.5759,
+    "shoulderY": 0.3699,
+    "skinColor": "#FCE3D8",
+    "skinShade": "#E8D1C7",
+    "sleeveColor": "#D9C9D6",
+    "sleeveShade": "#BFB1BC",
+    "cuffColor": "#F0BAA8",
+    "outlineColor": "#534D6A"
   }
 }

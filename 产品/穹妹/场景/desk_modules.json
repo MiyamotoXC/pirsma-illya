@@ -1,8 +1,18 @@
 {
   "pet": {
-    "chinY": 0.4849,
+    "chinY": 0.4829,
+    "waistY": 0.6378,
     "faceCenterX": 0.4581,
     "faceWidth": 0.4742,
-    "eyeY": 0.3065
+    "eyeY": 0.3065,
+    "shoulderLeftX": 0.3917,
+    "shoulderRightX": 0.5245,
+    "shoulderY": 0.548,
+    "skinColor": "#FFEFE4",
+    "skinShade": "#EBDCD2",
+    "sleeveColor": "#FFFFFF",
+    "sleeveShade": "#E0E0E0",
+    "cuffColor": "#9F715E",
+    "outlineColor": "#564E4B"
   }
 }
