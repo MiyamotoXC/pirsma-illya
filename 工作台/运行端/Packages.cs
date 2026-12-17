@@ -185,9 +185,12 @@ internal partial class Pet {
             live.Pending=null;
         }
         if(actor.PoseOpacity>=.999 && live.Bitmap!=null)return;
-        Vector pointer=Mouse.GetPosition(stage)-actor.Anchor;
-        double x=2*pointer.X/portrait.Width,y=-2*pointer.Y/portrait.Height;
-        if(Math.Abs(x)>2 || Math.Abs(y)>2 || pressed || ContextMenu.IsOpen)x=y=0;
+        double x,y;
+        if(!TryGetGlobalLook(actor,out x,out y)){
+            Vector pointer=Mouse.GetPosition(stage)-actor.Anchor;
+            x=2*pointer.X/portrait.Width;y=-2*pointer.Y/portrait.Height;
+            if(Math.Abs(x)>2 || Math.Abs(y)>2 || pressed || ContextMenu.IsOpen)x=y=0;
+        }
         x=Math.Max(-1,Math.Min(1,x));y=Math.Max(-1,Math.Min(1,y));
         double mouthFrame=(DateTime.UtcNow-voiceStart).TotalSeconds*20;
         float lip=0;
@@ -216,9 +219,10 @@ internal partial class Pet {
             live.Buffer=new byte[size*size*4];
         var frame=live.Buffer;
         var process=live.Process;
+        double sL=inputSync?syncLeftArm:0,sR=inputSync?syncRightArm:0,sNod=inputSync?syncHeadBounce:0,sTilt=inputSync?syncHeadTilt:0;
         live.Pending=Task.Run(delegate{
             process.StandardInput.WriteLine(String.Format(CultureInfo.InvariantCulture,
-                "{0} {1} {2} 0 {3} {4} {5} {6} {7} {8} {9} {10}",look.X,look.Y,lip,action,progress,sequence,size,expression,hair,hem,lift));
+                "{0} {1} {2} 0 {3} {4} {5} {6} {7} {8} {9} {10} {11} {12} {13} {14}",look.X,look.Y,lip,action,progress,sequence,size,expression,hair,hem,lift,sL,sR,sNod,sTilt));
             process.StandardInput.Flush();
             for(int offset=0;offset<frame.Length;){
                 int n=process.StandardOutput.BaseStream.Read(frame,offset,frame.Length-offset);

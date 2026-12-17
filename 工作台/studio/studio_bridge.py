@@ -13,6 +13,7 @@ import online
 import pipeline
 import planner
 import providers as api
+import theme_designer
 import voice_templates
 
 ROLE_CN = {"illya": "伊莉雅", "kuro": "小黑", "miyu": "美游"}
@@ -413,6 +414,21 @@ def handle(req):
     if action == "save_theme":
         lib.save_theme(str(req.get("themeId", "")).strip())
         return _get_state(role)
+
+    if action == "design_theme":
+        d = lib.draft(role)
+        res = theme_designer.design_theme(
+            str(req.get("requirement", "")).strip(),
+            name=str(req.get("name", "")).strip() or d.get("name", ""),
+            persona=str(req.get("persona", "")).strip() or d.get("persona", ""),
+            use_api=online.status().get("enabled"),
+        )
+        saved = lib.save_custom_theme(res["theme"])
+        return dict(theme=saved, provider=res["provider"], state=_get_state(role))
+
+    if action == "save_custom_theme":
+        saved = lib.save_custom_theme(req.get("theme") or {})
+        return dict(theme=saved, state=_get_state(role))
 
     if action == "set_product_icon":
         src = str(req.get("imagePath", "")).strip()

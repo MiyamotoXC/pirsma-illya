@@ -119,6 +119,18 @@ def main(path):
                 values["ParamHairSide"]=max(-1,min(1,hair+.38*values["ParamHairSide"]))
                 values["ParamPetCape"]=max(-1,min(1,hem+.24*lift+.36*values["ParamPetCape"]))
                 values["ParamPetSkirt"]=max(-1,min(1,.7*hem+.3*lift))
+            # 键鼠同步实时敲击脉冲叠加（仅在待机时叠加左右手敲击与轻点头）
+            if len(fields)>=16 and action=="idle":
+                s_left,s_right,s_nod,s_tilt=map(float,fields[12:16])
+                if s_left>0.01:
+                    values["ParamPetWave"]=max(values.get("ParamPetWave",0.0),min(1.0,s_left*0.72))
+                if s_right>0.01:
+                    values["ParamPetArmRight"]=max(values.get("ParamPetArmRight",0.0),min(1.0,s_right*0.72))
+                if s_nod>0.01:
+                    values["ParamAngleY"]=max(-30.0,min(30.0,values.get("ParamAngleY",0.0)-s_nod*7.5))
+                if abs(s_tilt)>0.01:
+                    values["ParamAngleZ"]=max(-25.0,min(25.0,values.get("ParamAngleZ",0.0)+s_tilt*6.5))
+                    values["ParamBodyAngleZ"]=max(-15.0,min(15.0,values.get("ParamBodyAngleZ",0.0)+s_tilt*3.5))
         for key,value in values.items():
             if key in parameters:model.SetParameterValue(key,value)
         glViewport(0,0,size,size);cubism.clearBuffer();model.Draw()

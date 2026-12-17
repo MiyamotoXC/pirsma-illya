@@ -29,13 +29,22 @@ internal partial class Pet : Window
         public string bubbleBg {get;set;}
         public string bubbleBorder {get;set;}
         public string text {get;set;}
+        public double? bubbleRadius {get;set;}
+        public double? bubbleBorderWidth {get;set;}
+        public double? bubbleOpacity {get;set;}
+        public double? bubbleFontSize {get;set;}
+        public bool? bubbleShadow {get;set;}
     }
     ProductTheme theme;
     static Color ParseColor(string hex,Color fallback){
         try{return (Color)ColorConverter.ConvertFromString(hex);}catch(Exception){return fallback;}
     }
     void LoadTheme(){
-        theme=new ProductTheme{accent="#C83A77",accent2="#9752B2",grad1="#FFE5EF",grad2="#F6ECFA",grad3="#E9E5FF",bubbleBg="#FFF8FB",bubbleBorder="#DEABC2",text="#5E354E"};
+        theme=new ProductTheme{
+            accent="#C83A77",accent2="#9752B2",grad1="#FFE5EF",grad2="#F6ECFA",grad3="#E9E5FF",
+            bubbleBg="#FFF8FB",bubbleBorder="#DEABC2",text="#5E354E",
+            bubbleRadius=12,bubbleBorderWidth=1.0,bubbleOpacity=0.96,bubbleFontSize=13,bubbleShadow=true
+        };
         string file=Path.Combine(home,"场景","theme.json");
         if(!File.Exists(file))return;
         try{
@@ -49,8 +58,33 @@ internal partial class Pet : Window
                 if(!String.IsNullOrEmpty(t.bubbleBg))theme.bubbleBg=t.bubbleBg;
                 if(!String.IsNullOrEmpty(t.bubbleBorder))theme.bubbleBorder=t.bubbleBorder;
                 if(!String.IsNullOrEmpty(t.text))theme.text=t.text;
+                if(t.bubbleRadius.HasValue)theme.bubbleRadius=Math.Max(2,Math.Min(24,t.bubbleRadius.Value));
+                if(t.bubbleBorderWidth.HasValue)theme.bubbleBorderWidth=Math.Max(0,Math.Min(4,t.bubbleBorderWidth.Value));
+                if(t.bubbleOpacity.HasValue)theme.bubbleOpacity=Math.Max(0.45,Math.Min(1.0,t.bubbleOpacity.Value));
+                if(t.bubbleFontSize.HasValue)theme.bubbleFontSize=Math.Max(11,Math.Min(18,t.bubbleFontSize.Value));
+                if(t.bubbleShadow.HasValue)theme.bubbleShadow=t.bubbleShadow.Value;
             }
         }catch(Exception){}
+    }
+    void ApplyBubbleTheme(){
+        double rad=theme.bubbleRadius??12;
+        double bw=theme.bubbleBorderWidth??1.0;
+        double op=theme.bubbleOpacity??0.96;
+        double fs=theme.bubbleFontSize??13;
+        Color bg=ParseColor(theme.bubbleBg,Color.FromRgb(255,248,251));
+        bubble.Width=196;
+        bubble.CornerRadius=new CornerRadius(rad);
+        bubble.Padding=new Thickness(11,7,11,7);
+        bubble.Background=new SolidColorBrush(Color.FromArgb((byte)Math.Round(op*255),bg.R,bg.G,bg.B));
+        bubble.BorderThickness=new Thickness(bw);
+        bubble.BorderBrush=new SolidColorBrush(ParseColor(theme.bubbleBorder,Color.FromRgb(222,171,194)));
+        bubble.Effect=(theme.bubbleShadow??true)
+            ? new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=10,ShadowDepth=2,Opacity=0.16,Color=Color.FromRgb(65,42,78)}
+            : null;
+        message.FontFamily=new FontFamily("Microsoft YaHei UI");
+        message.FontSize=fs;
+        message.TextWrapping=TextWrapping.Wrap;
+        message.Foreground=new SolidColorBrush(ParseColor(theme.text,Color.FromRgb(94,53,78)));
     }
     LinearGradientBrush ThemeGradient(Point end){
         var b=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=end};
@@ -99,7 +133,7 @@ internal partial class Pet : Window
         ResizeMode=ResizeMode.NoResize; Topmost=Flag("top",true);
         zoom=Math.Max(.5,Math.Min(2.5,Number("zoomV2",1)));
         walkSpeed=Math.Max(.5,Math.Min(2,Number("walkSpeed",1)));
-        roaming=Flag("walk",false); holiday=Flag("holiday",true); sound=testParty==null && Flag("voice",true); autoMute=Flag("autoMute",true);
+        roaming=Flag("walk",false); holiday=Flag("holiday",true); sound=testParty==null && Flag("voice",true); autoMute=Flag("autoMute",true); inputSync=Flag("inputSync",false);
         birthdayMonth=(int)Number("birthdayMonth",0);
         birthdayDay=(int)Number("birthdayDay",0);
         string birthdayStamp;
@@ -111,13 +145,12 @@ internal partial class Pet : Window
         LoadTheme();
         Content=stage;
         UseLayoutRounding=true;
-        bubble.Width=196; bubble.CornerRadius=new CornerRadius(12); bubble.Padding=new Thickness(11,7,11,7);
-        bubble.Background=new SolidColorBrush(ParseColor(theme.bubbleBg,Color.FromRgb(255,248,251))); bubble.BorderThickness=new Thickness(1);
-        bubble.BorderBrush=new SolidColorBrush(ParseColor(theme.bubbleBorder,Color.FromRgb(222,171,194))); bubble.Child=message;
-        message.FontFamily=new FontFamily("Microsoft YaHei UI"); message.FontSize=13; message.TextWrapping=TextWrapping.Wrap;
-        message.Foreground=new SolidColorBrush(ParseColor(theme.text,Color.FromRgb(94,53,78))); Canvas.SetLeft(bubble,12); Canvas.SetTop(bubble,8); stage.Children.Add(bubble);
+        ApplyBubbleTheme();
+        bubble.Child=message;
+        Canvas.SetLeft(bubble,12); Canvas.SetTop(bubble,8); stage.Children.Add(bubble);
         ContextMenu menu=new ContextMenu(); ContextMenu=menu;
         LoadCast(testParty);
+        InitInputSyncPad();
         LoadWelcomes();
         LoadMagic();
         muteShortcut=Toggle(menu,"静音",!sound,SetMute);
@@ -132,6 +165,7 @@ internal partial class Pet : Window
         Item(menu,"星光时钟 · 提醒与计时",OpenClock);
         pinShortcut=Toggle(menu,"置顶",Topmost,delegate(bool v){Topmost=v;});
         walkShortcut=Toggle(menu,"散步",roaming,delegate(bool v){roaming=v;});
+        inputSyncShortcut=Toggle(menu,"键鼠同步",inputSync,SetInputSync);
         AddRoleMenu(menu);
         menu.Items.Add(new Separator());
         Item(menu,"退出",Close);
@@ -221,7 +255,7 @@ internal partial class Pet : Window
         StoreGroupPositions();
         try {
             Directory.CreateDirectory(Path.GetDirectoryName(settings));
-            var lines=new[]{"clockTone="+toneIndex,"clockLevel="+level,"openMeteoOptIn="+(locate?1:0),"welcomeIndex="+welcomeIndex,"top="+(Topmost?1:0),"walk="+(roaming?1:0),"walkSpeed="+walkSpeed.ToString(CultureInfo.InvariantCulture),"holiday="+(holiday?1:0),"voice="+(sound?1:0),"autoMute="+(autoMute?1:0),"party="+party,"zoomV2="+zoom.ToString(CultureInfo.InvariantCulture),"x="+singlePosition.X.ToString(CultureInfo.InvariantCulture),"y="+singlePosition.Y.ToString(CultureInfo.InvariantCulture),"birthdayMonth="+birthdayMonth,"birthdayDay="+birthdayDay,"birthdayGreeting="+lastBirthdayGreeting.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)}.Concat(prefs.Where(p=>p.Key.StartsWith("actor.",StringComparison.Ordinal)).Select(p=>p.Key+"="+p.Value));
+            var lines=new[]{"clockTone="+toneIndex,"clockLevel="+level,"openMeteoOptIn="+(locate?1:0),"welcomeIndex="+welcomeIndex,"top="+(Topmost?1:0),"walk="+(roaming?1:0),"walkSpeed="+walkSpeed.ToString(CultureInfo.InvariantCulture),"holiday="+(holiday?1:0),"voice="+(sound?1:0),"autoMute="+(autoMute?1:0),"inputSync="+(inputSync?1:0),"party="+party,"zoomV2="+zoom.ToString(CultureInfo.InvariantCulture),"x="+singlePosition.X.ToString(CultureInfo.InvariantCulture),"y="+singlePosition.Y.ToString(CultureInfo.InvariantCulture),"birthdayMonth="+birthdayMonth,"birthdayDay="+birthdayDay,"birthdayGreeting="+lastBirthdayGreeting.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)}.Concat(prefs.Where(p=>p.Key.StartsWith("actor.",StringComparison.Ordinal)).Select(p=>p.Key+"="+p.Value));
             string tmp=settings+".tmp";
             File.WriteAllLines(tmp,lines);
             if(File.Exists(settings))File.Replace(tmp,settings,null);
@@ -253,6 +287,7 @@ internal partial class Pet : Window
         if(production && !leaving)CheckWelcome(frame);
         if(leaving || opening){
             if(production && !leaving)PollAutoMute(now);
+        PollInputSync(elapsed);
         Animate(frame);
             return;
         }
@@ -279,6 +314,7 @@ internal partial class Pet : Window
             ScheduleRoaming(now);
         }
         if(production && !leaving)PollAutoMute(now);
+        PollInputSync(elapsed);
         Animate(frame);
         if(now>bubbleUntil)bubble.Visibility=Visibility.Collapsed;
         MoveWalkingActors(elapsed);

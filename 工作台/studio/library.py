@@ -71,37 +71,49 @@ def write(path, data):
 
 
 THEMES = [
-    dict(id="starlight", label="星光樱粉", accent="#C83A77", accent2="#9752B2", grad1="#FFE5EF", grad2="#F6ECFA", grad3="#E9E5FF", bubbleBg="#FFF8FB", bubbleBorder="#DEABC2", text="#5E354E"),
-    dict(id="silver", label="月白银霜", accent="#566988", accent2="#7C8EA8", grad1="#F1F4FA", grad2="#F7F8FC", grad3="#EAEFF7", bubbleBg="#FAFBFD", bubbleBorder="#C5D0E0", text="#2E3C50"),
-    dict(id="azure", label="苍穹蔚蓝", accent="#2B78C5", accent2="#4D66D0", grad1="#E1F1FF", grad2="#EEF5FF", grad3="#E4EAFF", bubbleBg="#F5FAFF", bubbleBorder="#A8CBEB", text="#224468"),
-    dict(id="violet", label="夜空紫罗兰", accent="#7645BA", accent2="#A04CA8", grad1="#EFE4FF", grad2="#F5EEFF", grad3="#E6E7FF", bubbleBg="#FAF7FF", bubbleBorder="#CBB7E8", text="#3E2763"),
-    dict(id="forest", label="森绿翡翠", accent="#258963", accent2="#34948C", grad1="#E2F7EE", grad2="#EFFBF6", grad3="#E4F4F2", bubbleBg="#F4FCF8", bubbleBorder="#A7D8C4", text="#1E4D3B"),
-    dict(id="amber", label="绯红琥珀", accent="#C8552E", accent2="#D98324", grad1="#FFF0E2", grad2="#FFF6EE", grad3="#FDE9E2", bubbleBg="#FFF9F5", bubbleBorder="#E7BFB0", text="#5E3022"),
+    dict(id="starlight", label="星光樱粉", accent="#C83A77", accent2="#9752B2", grad1="#FFE5EF", grad2="#F6ECFA", grad3="#E9E5FF", bubbleBg="#FFF8FB", bubbleBorder="#DEABC2", text="#5E354E", bubbleRadius=14, bubbleBorderWidth=1.2, bubbleOpacity=0.96, bubbleFontSize=13, bubbleShadow=True),
+    dict(id="silver", label="月白银霜", accent="#566988", accent2="#7C8EA8", grad1="#F1F4FA", grad2="#F7F8FC", grad3="#EAEFF7", bubbleBg="#FAFBFD", bubbleBorder="#C5D0E0", text="#2E3C50", bubbleRadius=12, bubbleBorderWidth=1.0, bubbleOpacity=0.95, bubbleFontSize=13, bubbleShadow=True),
+    dict(id="azure", label="苍穹蔚蓝", accent="#2B78C5", accent2="#4D66D0", grad1="#E1F1FF", grad2="#EEF5FF", grad3="#E4EAFF", bubbleBg="#F5FAFF", bubbleBorder="#A8CBEB", text="#224468", bubbleRadius=14, bubbleBorderWidth=1.2, bubbleOpacity=0.95, bubbleFontSize=13, bubbleShadow=True),
+    dict(id="violet", label="夜空紫罗兰", accent="#7645BA", accent2="#A04CA8", grad1="#EFE4FF", grad2="#F5EEFF", grad3="#E6E7FF", bubbleBg="#FAF7FF", bubbleBorder="#CBB7E8", text="#3E2763", bubbleRadius=14, bubbleBorderWidth=1.2, bubbleOpacity=0.95, bubbleFontSize=13, bubbleShadow=True),
+    dict(id="forest", label="森绿翡翠", accent="#258963", accent2="#34948C", grad1="#E2F7EE", grad2="#EFFBF6", grad3="#E4F4F2", bubbleBg="#F4FCF8", bubbleBorder="#A7D8C4", text="#1E4D3B", bubbleRadius=14, bubbleBorderWidth=1.2, bubbleOpacity=0.95, bubbleFontSize=13, bubbleShadow=True),
+    dict(id="amber", label="绯红琥珀", accent="#C8552E", accent2="#D98324", grad1="#FFF0E2", grad2="#FFF6EE", grad3="#FDE9E2", bubbleBg="#FFF9F5", bubbleBorder="#E7BFB0", text="#5E3022", bubbleRadius=14, bubbleBorderWidth=1.2, bubbleOpacity=0.96, bubbleFontSize=13, bubbleShadow=True),
 ]
 
 BASIC_MOTION_IDS_DEFAULT = {
     "walk", "wave", "sit", "sideLay",
     "hop", "bow", "nod", "shake", "stretch", "sleep", "cheer",
+    "clap", "tiltHead", "shy", "typing", "yawn", "spin",
 }
 
 
 def get_theme():
-    """读取当前作品独立主题配置，默认星光樱粉。"""
+    """读取当前作品独立主题与聊天气泡配置，默认星光樱粉。"""
     path = BASE / "场景/theme.json"
+    base = dict(THEMES[0])
     if path.is_file():
         data = read(path)
         if isinstance(data, dict) and data.get("id"):
-            return data
-    return dict(THEMES[0])
+            base.update(data)
+    return base
 
 
 def save_theme(theme_id):
-    """保存当前作品的独立主题风格到 场景/theme.json。"""
+    """保存预设主题风格到 场景/theme.json。"""
     matched = next((t for t in THEMES if t["id"] == theme_id), None)
     if matched is None:
         raise ValueError("未知的主题风格：" + str(theme_id))
     write(BASE / "场景/theme.json", matched)
     return matched
+
+
+def save_custom_theme(theme_data):
+    """校验并保存自定义主题与聊天气泡配置到 场景/theme.json。"""
+    import theme_designer
+    merged = get_theme()
+    merged.update(theme_data or {})
+    clean = theme_designer.sanitize_theme(merged, fallback_label=str(merged.get("label") or "自定义主题"))
+    write(BASE / "场景/theme.json", clean)
+    return clean
 
 
 def set_product_icon(image_path):

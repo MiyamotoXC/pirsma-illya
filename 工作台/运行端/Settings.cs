@@ -15,8 +15,8 @@ internal partial class Pet {
     Window preferences;
     TextBlock weatherNote;
     Slider sizeControl;
-    CheckBox pinControl,walkControl,muteControl;
-    MenuItem pinShortcut,walkShortcut,muteShortcut;
+    CheckBox pinControl,walkControl,muteControl,inputSyncControl;
+    MenuItem pinShortcut,walkShortcut,muteShortcut,inputSyncShortcut;
     bool testingSettings;
     int settingsPage;
     void SaveStatus(bool ok){
@@ -128,16 +128,18 @@ internal partial class Pet {
             Canvas.SetTop(img,5+(count==3 && i!=1?12:0));canvas.Children.Add(img);
         }
     }
-    void ClearPageRefs(){pinControl=walkControl=muteControl=null;sizeControl=null;weatherNote=null;}
+    void ClearPageRefs(){pinControl=walkControl=muteControl=inputSyncControl=null;sizeControl=null;weatherNote=null;}
     void SyncPreferences(){
         if(pinShortcut!=null)pinShortcut.IsChecked=Topmost;
         if(walkShortcut!=null)walkShortcut.IsChecked=roaming;
         if(muteShortcut!=null)muteShortcut.IsChecked=!sound;
+        if(inputSyncShortcut!=null)inputSyncShortcut.IsChecked=inputSync;
         if(preferences==null)return;
         preferences.Topmost=Topmost;
         if(pinControl!=null)pinControl.IsChecked=Topmost;
         if(walkControl!=null)walkControl.IsChecked=roaming;
         if(muteControl!=null)muteControl.IsChecked=!sound;
+        if(inputSyncControl!=null)inputSyncControl.IsChecked=inputSync;
         if(sizeControl!=null && Math.Abs(sizeControl.Value-zoom*100)>.01)sizeControl.Value=zoom*100;
     }
     static Button Choice(string caption,Action action){
@@ -203,6 +205,8 @@ internal partial class Pet {
             walkControl=Switch("散步",roaming,delegate(bool v){roaming=v;});
             Row(p,"自动散步","角色会独立走动、休息和互动",walkControl);
             ScaleRow(p,"散步速度","100% 为默认速度",walkSpeed,200,delegate(double v){walkSpeed=v;if(!(Mouse.Captured is Thumb))Save();});
+            inputSyncControl=Switch("键鼠同步模式",inputSync,SetInputSync);
+            Row(p,"键鼠同步模式","在角色前方显示扁平虚拟键鼠，敲击对应按键或移动点击鼠标时角色实时同步互动",inputSyncControl);
         }else if(settingsPage==1){
             muteControl=Switch("静音",!sound,SetMute);
             Row(p,"静音","同时关闭角色语音和时钟铃声，保留字幕与动作",muteControl);

@@ -264,15 +264,67 @@ internal sealed class StudioApp {
             });
         };
 
-        // 作品主题与图标定制
+        // 作品主题、AI 定制与聊天气泡实时预览
         Part<ComboBox>("themeBox").SelectionChanged += (s, e) => {
             if (syncingUi) return;
             int idx = Part<ComboBox>("themeBox").SelectedIndex;
             if (idx < 0 || idx >= themeItems.Count) return;
             string tid = Str(themeItems[idx], "id");
-            RunAction("正在切换作品主题...", new Dictionary<string, object> {
+            RunAction("正在切换预设主题...", new Dictionary<string, object> {
                 { "action", "save_theme" }, { "product", currentProduct }, { "role", currentRole }, { "themeId", tid },
-            }, data => { ApplyState(data); SetStatus("主题风格已保存（重启该桌宠立即生效）"); });
+            }, data => { ApplyState(data); SetStatus("主题与聊天气泡已切换（重启该桌宠生效）"); });
+        };
+        Part<Button>("aiThemeBtn").Click += (s, e) => {
+            string req = Part<TextBox>("themePromptBox").Text.Trim();
+            if (string.IsNullOrEmpty(req)) { Info("请输入想要的主题或聊天气泡风格描述"); return; }
+            RunAction("正在 AI 定制主题与聊天气泡...", new Dictionary<string, object> {
+                { "action", "design_theme" },
+                { "product", currentProduct },
+                { "role", currentRole },
+                { "requirement", req },
+                { "name", Part<TextBox>("charNameBox").Text.Trim() },
+                { "persona", Part<TextBox>("charPersonaBox").Text.Trim() },
+            }, res => {
+                ApplyState(res["state"] as Dictionary<string, object>);
+                var th = res["theme"] as Dictionary<string, object>;
+                SetStatus("已生成并应用定制主题「" + Str(th, "label") + "」");
+            });
+        };
+        RoutedPropertyChangedEventHandler<double> onBubbleSlider = (s, e) => {
+            if (!syncingUi) RefreshLiveBubblePreview();
+        };
+        Part<Slider>("bubbleRadiusSlider").ValueChanged += onBubbleSlider;
+        Part<Slider>("bubbleOpacitySlider").ValueChanged += onBubbleSlider;
+        Part<Slider>("bubbleFontSlider").ValueChanged += onBubbleSlider;
+        Part<CheckBox>("bubbleShadowChk").Click += (s, e) => { if (!syncingUi) RefreshLiveBubblePreview(); };
+        TextChangedEventHandler onBubbleColor = (s, e) => { if (!syncingUi) RefreshLiveBubblePreview(); };
+        Part<TextBox>("bubbleBgBox").TextChanged += onBubbleColor;
+        Part<TextBox>("bubbleBorderBox").TextChanged += onBubbleColor;
+        Part<TextBox>("bubbleTextBox").TextChanged += onBubbleColor;
+        Part<Button>("saveBubbleBtn").Click += (s, e) => {
+            var cur = state != null ? state["theme"] as Dictionary<string, object> : null;
+            var payload = new Dictionary<string, object> {
+                { "id", "custom" },
+                { "label", Str(cur, "label") == "" ? "自定义主题" : Str(cur, "label") },
+                { "accent", Str(cur, "accent") },
+                { "accent2", Str(cur, "accent2") },
+                { "grad1", Str(cur, "grad1") },
+                { "grad2", Str(cur, "grad2") },
+                { "grad3", Str(cur, "grad3") },
+                { "bubbleBg", Part<TextBox>("bubbleBgBox").Text.Trim() },
+                { "bubbleBorder", Part<TextBox>("bubbleBorderBox").Text.Trim() },
+                { "text", Part<TextBox>("bubbleTextBox").Text.Trim() },
+                { "bubbleRadius", Math.Round(Part<Slider>("bubbleRadiusSlider").Value, 1) },
+                { "bubbleOpacity", Math.Round(Part<Slider>("bubbleOpacitySlider").Value / 100.0, 2) },
+                { "bubbleFontSize", Math.Round(Part<Slider>("bubbleFontSlider").Value, 1) },
+                { "bubbleShadow", Part<CheckBox>("bubbleShadowChk").IsChecked == true },
+            };
+            RunAction("正在保存自定义气泡与主题...", new Dictionary<string, object> {
+                { "action", "save_custom_theme" }, { "product", currentProduct }, { "role", currentRole }, { "theme", payload },
+            }, res => {
+                ApplyState(res["state"] as Dictionary<string, object>);
+                SetStatus("已保存自定义聊天气泡与主题（重启该桌宠立即生效）");
+            });
         };
         Part<Button>("pickIconBtn").Click += (s, e) => {
             var dlg = new OpenFileDialog { Filter = "图标或图片|*.ico;*.png;*.jpg;*.jpeg;*.webp" };
@@ -1251,12 +1303,61 @@ internal sealed class StudioApp {
         try {
             var conv = new BrushConverter();
             Part<Border>("themeSwatch").Background = (Brush)conv.ConvertFromString(Str(th, "accent"));
+            Part<TextBlock>("themeLabelText").Text = string.IsNullOrEmpty(Str(th, "label")) ? "自定义主题" : Str(th, "label");
             var grad = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0.5, 1) };
             grad.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(Str(th, "grad1")), 0));
             grad.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(Str(th, "grad2")), 0.54));
             grad.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(Str(th, "grad3")), 1));
             Part<Border>("studioSidebarBg").Background = grad;
+
+            var pGrad = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+            pGrad.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(Str(th, "grad1")), 0));
+            pGrad.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(Str(th, "grad2")), 0.54));
+            pGrad.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(Str(th, "grad3")), 1));
+            Part<Border>("bubblePreviewCanvas").Background = pGrad;
+
+            Part<TextBox>("bubbleBgBox").Text = Str(th, "bubbleBg");
+            Part<TextBox>("bubbleBorderBox").Text = Str(th, "bubbleBorder");
+            Part<TextBox>("bubbleTextBox").Text = Str(th, "text");
+            Part<Slider>("bubbleRadiusSlider").Value = th.ContainsKey("bubbleRadius") ? Convert.ToDouble(th["bubbleRadius"]) : 14;
+            Part<Slider>("bubbleOpacitySlider").Value = Math.Round((th.ContainsKey("bubbleOpacity") ? Convert.ToDouble(th["bubbleOpacity"]) : 0.96) * 100);
+            Part<Slider>("bubbleFontSlider").Value = th.ContainsKey("bubbleFontSize") ? Convert.ToDouble(th["bubbleFontSize"]) : 13;
+            Part<CheckBox>("bubbleShadowChk").IsChecked = !th.ContainsKey("bubbleShadow") || Convert.ToBoolean(th["bubbleShadow"]);
+
+            string title = Str(state, "userTitle");
+            string sample = (string.IsNullOrEmpty(title) ? "你" : title) + "，今天也由我陪着你呀！";
+            Part<TextBlock>("bubblePreviewText").Text = sample;
+            RefreshLiveBubblePreview();
         } catch (Exception) { }
+    }
+
+    void RefreshLiveBubblePreview() {
+        try {
+            double rad = Math.Round(Part<Slider>("bubbleRadiusSlider").Value);
+            double opPct = Math.Round(Part<Slider>("bubbleOpacitySlider").Value);
+            double fs = Math.Round(Part<Slider>("bubbleFontSlider").Value);
+            bool shadow = Part<CheckBox>("bubbleShadowChk").IsChecked == true;
+            Part<TextBlock>("bubbleRadiusVal").Text = rad.ToString("0");
+            Part<TextBlock>("bubbleOpacityVal").Text = opPct.ToString("0") + "%";
+            Part<TextBlock>("bubbleFontVal").Text = fs.ToString("0");
+
+            var box = Part<Border>("bubblePreviewBox");
+            var tb = Part<TextBlock>("bubblePreviewText");
+            box.CornerRadius = new CornerRadius(rad);
+            tb.FontSize = fs;
+
+            Color bg = TryParseHex(Part<TextBox>("bubbleBgBox").Text.Trim(), Color.FromRgb(255, 248, 251));
+            Color bd = TryParseHex(Part<TextBox>("bubbleBorderBox").Text.Trim(), Color.FromRgb(222, 171, 194));
+            Color fg = TryParseHex(Part<TextBox>("bubbleTextBox").Text.Trim(), Color.FromRgb(94, 53, 78));
+            box.Background = new SolidColorBrush(Color.FromArgb((byte)Math.Round(opPct / 100.0 * 255), bg.R, bg.G, bg.B));
+            box.BorderBrush = new SolidColorBrush(bd);
+            tb.Foreground = new SolidColorBrush(fg);
+            box.Effect = shadow ? new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 10, ShadowDepth = 2, Opacity = 0.16, Color = Color.FromRgb(65, 42, 78) } : null;
+        } catch (Exception) { }
+    }
+
+    static Color TryParseHex(string hex, Color fallback) {
+        try { return (Color)ColorConverter.ConvertFromString(hex); } catch (Exception) { return fallback; }
     }
 
     void ShowIconPreview(string icoPath) {

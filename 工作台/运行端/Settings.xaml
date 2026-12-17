@@ -1,5 +1,5 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="桌宠设置" Width="868" Height="626" WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" WindowStartupLocation="CenterScreen" UseLayoutRounding="True" FontFamily="Microsoft YaHei UI" FontSize="14" Foreground="#392D4B">
+ Title="桌宠设置" Width="868" Height="696" WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" WindowStartupLocation="CenterScreen" UseLayoutRounding="True" FontFamily="Microsoft YaHei UI" FontSize="14" Foreground="#392D4B">
  <Window.Resources>
   <Style TargetType="Button">
    <Setter Property="Padding" Value="15,8"/><Setter Property="Foreground" Value="#794571"/><Setter Property="Background" Value="#F7EEF7"/>

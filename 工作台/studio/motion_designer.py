@@ -15,6 +15,7 @@ MAX_SPECIAL_MOTIONS = 10
 BASIC_MOTION_IDS = frozenset({
     "walk", "wave", "sit", "sideLay",
     "hop", "bow", "nod", "shake", "stretch", "sleep", "cheer",
+    "clap", "tiltHead", "shy", "typing", "yawn", "spin",
 })
 BASIC_MOTION_LABELS = [
     ("idle", "站立"),
@@ -29,6 +30,12 @@ BASIC_MOTION_LABELS = [
     ("stretch", "伸懒腰"),
     ("sleep", "打瞌睡"),
     ("cheer", "欢呼"),
+    ("clap", "鼓掌"),
+    ("tiltHead", "歪头卖萌"),
+    ("shy", "害羞捂脸"),
+    ("typing", "敲键盘"),
+    ("yawn", "打哈欠"),
+    ("spin", "欢快摇摆"),
 ]
 
 
