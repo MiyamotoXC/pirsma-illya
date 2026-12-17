@@ -277,6 +277,17 @@ internal sealed class StudioApp {
                 { "action", "set_portrait" }, { "product", currentProduct }, { "role", currentRole }, { "file", rel },
             }, data => { ApplyState(data); SetStatus("已更新当前形象"); });
         };
+        Part<Button>("chibiArtBtn").Click += (s, e) => {
+            string rel = SelectedImageRel() ?? Str(state, "portraitRel");
+            if (string.IsNullOrEmpty(rel)) { Info("请先上传或选择一张参考立绘"); return; }
+            RunAction("正在将立绘转为 Q 版桌宠形象...", new Dictionary<string, object> {
+                { "action", "stylize_chibi" },
+                { "product", currentProduct },
+                { "role", currentRole },
+                { "file", rel },
+                { "name", Part<TextBox>("charNameBox").Text.Trim() },
+            }, res => { ApplyState(res["state"] as Dictionary<string, object>); SetStatus("已生成 Q 版透明形象"); });
+        };
         Part<Button>("extractArtBtn").Click += (s, e) => {
             string rel = SelectedImageRel();
             if (rel == null) { Info("请先在列表选择一张图片"); return; }

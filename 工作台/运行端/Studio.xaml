@@ -251,6 +251,7 @@
           <TextBlock Text="本地形象素材" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10"/>
           <WrapPanel Margin="0,0,0,10">
            <Button x:Name="uploadArtBtn" Style="{StaticResource PrimaryBtn}" Content="上传形象" Margin="0,0,8,8"/>
+           <Button x:Name="chibiArtBtn" Style="{StaticResource PrimaryBtn}" Content="转为 Q 版形象" Margin="0,0,8,8"/>
            <Button x:Name="setArtBtn" Content="设为当前形象" Margin="0,0,8,8"/>
            <Button x:Name="extractArtBtn" Content="智能提取形象" Margin="0,0,8,8"/>
            <Button x:Name="viewArtBtn" Content="查看原图" Margin="0,0,0,8"/>

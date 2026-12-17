@@ -215,6 +215,10 @@ def handle(req):
                 force=True,
             )
             return dict(version=res["output"]["version"], exePath=res["output"]["exe"], state=_get_state(role))
+        # 非魔伊作品若立绘尚未做 Q 版化处理，自动基于当前选定立绘生成 Q 版透明形象
+        if lib.BASE.name != "魔伊" and not d.get("chibiReady"):
+            api.stylize_chibi(role, d["image"], name=name)
+            d = lib.draft(role)
         # 确保立绘已提取为透明形象后再自动绑定
         img_full = lib.inside(lib.ROOT, d["image"])
         if not pipeline._has_transparency(img_full):
@@ -259,6 +263,13 @@ def handle(req):
         rel = str(req.get("file", "")).strip()
         out = lib.extract_portrait(role, rel)
         lib.update(role, image=out, model="")
+        return dict(file=out, state=_get_state(role))
+
+    if action == "stylize_chibi":
+        rel = str(req.get("file", "")).strip() or lib.draft(role).get("image", "")
+        if not rel:
+            raise ValueError("请先选择一张参考立绘")
+        out = api.stylize_chibi(role, rel, name=str(req.get("name", "")).strip(), extra_prompt=str(req.get("prompt", "")).strip())
         return dict(file=out, state=_get_state(role))
 
     if action == "search_images":

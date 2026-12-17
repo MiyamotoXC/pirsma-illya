@@ -214,6 +214,54 @@ def local_picture(role, prompt, image=""):
         return import_picture(output, [draft(role)["name"]], "本地生图", title=prompt, original=image)
 
 
+def _visual_tags_from_persona(persona):
+    """从中文人设描述中提取常见发色、发型与服饰英文提示词，锁定角色外观特征。"""
+    p = persona or ""
+    mapping = [
+        ("银发", "silver white hair"), ("白发", "white hair"), ("黑长直", "long black hair"),
+        ("黑发", "black hair"), ("粉发", "pink hair"), ("蓝发", "blue hair"),
+        ("金发", "blonde hair"), ("红发", "red hair"), ("茶发", "brown hair"), ("褐发", "brown hair"),
+        ("苍绿", "turquoise hair"), ("双马尾", "twintails"), ("短发", "short hair"),
+        ("女仆", "maid outfit"), ("连衣裙", "white dress"), ("魔法少女", "magical girl outfit"),
+        ("紫瞳", "purple eyes"), ("红瞳", "red eyes"), ("异色瞳", "heterochromia"),
+    ]
+    tags = [en for zh, en in mapping if zh in p]
+    return ", ".join(tags)
+
+
+def stylize_chibi(role, image, name="", extra_prompt=""):
+    """用选中的立绘生成魔伊同款 Q 版立绘（自动加载本地 Q 版 LoRA），并提取为透明桌宠形象。"""
+    import online
+    src = inside(lib.ROOT, image)
+    if not src.is_file():
+        raise FileNotFoundError(src)
+    # 同步 .env 中的 LoRA 配置到推理子进程环境
+    env_extra = {}
+    for k in ("PET_CHIBI_LORA", "PET_CHIBI_LORA_SCALE", "PET_CHIBI_TRIGGER"):
+        v = online.env_value(k, "")
+        if v:
+            env_extra[k] = v
+    d = draft(role)
+    vis = _visual_tags_from_persona(d.get("persona", ""))
+    base_desc = f"cute anime girl, {vis}, preserve original colors and outfit" if vis else "cute anime girl, preserve original hair color, eye color and outfit"
+    prompt = extra_prompt.strip() or base_desc
+    with tempfile.TemporaryDirectory() as work:
+        output = Path(work) / "chibi.png"
+        python = PROJECT / ".engine/Scripts/python.exe"
+        proc = subprocess.run(
+            [str(python), str(STUDIO / "local_models.py"), "chibi", prompt, str(output), str(src)],
+            capture_output=True, encoding="utf8", errors="replace",
+            env=dict(os.environ, PYTHONIOENCODING="utf-8", **env_extra),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if proc.returncode:
+            raise RuntimeError(proc.stderr[-900:] or "Q 版立绘生成失败")
+        raw_rel = import_picture(output, [name or draft(role)["name"]], "Q版立绘", title="Q版风格化", original=image)
+    transparent_rel = lib.extract_portrait(role, raw_rel)
+    update(role, image=transparent_rel, model="", chibiReady=True)
+    return transparent_rel
+
+
 def translate(text):
     if not os.environ.get("PET_LLM_URL"):
         with tempfile.TemporaryDirectory() as work:
