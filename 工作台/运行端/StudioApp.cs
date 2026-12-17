@@ -413,6 +413,7 @@ internal sealed class StudioApp {
         if (idx < 0 || idx >= suggestItems.Count) return;
         var item = suggestItems[idx];
         string chosenName = Str(item, "name");
+        string chosenWork = Str(item, "work");
         string chosenPersona = Str(item, "persona");
         syncingUi = true;
         try {
@@ -427,8 +428,23 @@ internal sealed class StudioApp {
             syncingUi = false;
         }
         Part<Popup>("suggestPopup").IsOpen = false;
-        string work = Str(item, "work");
-        SetStatus(string.IsNullOrEmpty(work) ? ("已选定角色：" + chosenName) : ("已选定角色：" + chosenName + "（" + work + "）"));
+        string statusTip = string.IsNullOrEmpty(chosenWork) ? ("已选定角色：" + chosenName) : ("已选定角色：" + chosenName + "（" + chosenWork + "）");
+        // 选定角色的同时自动保存设定并拉取一张人设图（开发者版 / VIP）
+        RunAction(statusTip + "，正在搜索人设图...", new Dictionary<string, object> {
+            { "action", "select_character" },
+            { "product", currentProduct },
+            { "role", currentRole },
+            { "name", chosenName },
+            { "work", chosenWork },
+            { "persona", Part<TextBox>("charPersonaBox").Text.Trim() },
+        }, res => {
+            ApplyState(res["state"] as Dictionary<string, object>);
+            var pt = res["portrait"] as Dictionary<string, object>;
+            if (pt != null && Convert.ToBoolean(pt["downloaded"]))
+                SetStatus(statusTip + "，已自动获取人设图");
+            else
+                SetStatus(statusTip);
+        });
     }
 
     async void FetchSuggestions(string query, bool triggeredByButton) {
@@ -467,10 +483,41 @@ internal sealed class StudioApp {
             var pop = Part<Popup>("suggestPopup");
             if (suggestItems.Count > 0) {
                 pop.IsOpen = true;
-                if (triggeredByButton) SetStatus("找到 " + suggestItems.Count + " 个关联角色，请从下拉列表选择");
+                if (triggeredByButton) {
+                    SetStatus("找到 " + suggestItems.Count + " 个关联角色，请从下拉列表选择（同时自动获取首项人设图）");
+                    var first = suggestItems[0];
+                    if (string.IsNullOrEmpty(Str(state, "portraitPath"))) {
+                        RunAction("正在获取人设图...", new Dictionary<string, object> {
+                            { "action", "select_character" },
+                            { "product", currentProduct },
+                            { "role", currentRole },
+                            { "name", Str(first, "name") },
+                            { "work", Str(first, "work") },
+                            { "persona", string.IsNullOrWhiteSpace(Part<TextBox>("charPersonaBox").Text) ? Str(first, "persona") : Part<TextBox>("charPersonaBox").Text.Trim() },
+                        }, r => {
+                            ApplyState(r["state"] as Dictionary<string, object>);
+                            var pt = r["portrait"] as Dictionary<string, object>;
+                            if (pt != null && Convert.ToBoolean(pt["downloaded"]))
+                                SetStatus("已自动获取人设图，可在上方下拉列表切换其他关联角色");
+                        });
+                    }
+                }
             } else {
                 pop.IsOpen = false;
-                if (triggeredByButton) SetStatus("未找到关联角色，可直接按当前名字继续制作");
+                if (triggeredByButton) {
+                    // 未命中联想列表时，直接按用户输入的名字尝试搜一张人设图
+                    RunAction("正在搜索角色人设图...", new Dictionary<string, object> {
+                        { "action", "select_character" },
+                        { "product", currentProduct },
+                        { "role", currentRole },
+                        { "name", query },
+                        { "persona", Part<TextBox>("charPersonaBox").Text.Trim() },
+                    }, r => {
+                        ApplyState(r["state"] as Dictionary<string, object>);
+                        var pt = r["portrait"] as Dictionary<string, object>;
+                        SetStatus(pt != null && Convert.ToBoolean(pt["downloaded"]) ? "已自动获取人设图" : "未找到公开人设图，可手动上传形象");
+                    });
+                }
             }
         } catch (Exception) {
             // 实时联想静默结束，不打断输入

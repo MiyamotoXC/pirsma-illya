@@ -182,6 +182,79 @@ def suggest_characters(query, limit=8):
     return results[:limit]
 
 
+def _find_portrait_url(name, work=""):
+    """从公开动漫角色库与维基百科查找一张清晰的角色人设图 URL。"""
+    headers = {"User-Agent": "StarlightPetStudio/1.0"}
+    # 1. 优先尝试 Jikan（动漫角色官图清晰、单人居中比例高）
+    queries = [name]
+    for nm, wk, aliases, _ in KNOWN_ALIASES:
+        if name == nm or name in aliases.split():
+            en_tokens = [tok for tok in aliases.split() if tok.isascii() and len(tok) >= 3]
+            if en_tokens:
+                queries.insert(0, en_tokens[0])
+            if nm != name:
+                queries.append(nm)
+            break
+    for q in dict.fromkeys(queries):
+        try:
+            r = requests.get("https://api.jikan.moe/v4/characters", params={"q": q, "limit": 3}, headers=headers, timeout=6)
+            if r.status_code == 200:
+                for item in r.json().get("data", []):
+                    imgs = item.get("images") or {}
+                    url = (imgs.get("jpg") or {}).get("image_url") or (imgs.get("webp") or {}).get("image_url")
+                    if url and "questionmark" not in url:
+                        return url, item.get("url") or "https://myanimelist.net"
+        except Exception:
+            pass
+
+    # 2. 尝试中文与日文维基百科词条主图（pageimages）
+    for lang, q in (("zh", name), ("zh", f"{name} {work}".strip()), ("ja", name)):
+        if not q:
+            continue
+        try:
+            r = requests.get(
+                f"https://{lang}.wikipedia.org/w/api.php",
+                params={
+                    "action": "query", "generator": "search", "gsrsearch": q, "gsrlimit": 3,
+                    "prop": "pageimages", "pithumbsize": 800, "format": "json",
+                },
+                headers=headers,
+                timeout=6,
+            )
+            if r.status_code == 200:
+                pages = (r.json().get("query") or {}).get("pages") or {}
+                for page in sorted(pages.values(), key=lambda x: x.get("index", 99)):
+                    thumb = (page.get("thumbnail") or {}).get("source")
+                    if thumb:
+                        return thumb, f"https://{lang}.wikipedia.org/wiki/{page.get('title', '')}"
+        except Exception:
+            pass
+    return "", ""
+
+
+def fetch_character_portrait(role, name, work="", overwrite=False):
+    """搜索并保存一张角色人设图到本地素材库，并在角色尚无形象时设为默认形象。"""
+    import tempfile
+    from pathlib import Path
+    from urllib.parse import urlsplit
+
+    d = lib.draft(role)
+    if d.get("image") and not overwrite:
+        return dict(file=d["image"], downloaded=False, source="已有形象")
+    img_url, page_url = _find_portrait_url(name, work)
+    if not img_url:
+        return dict(file="", downloaded=False, source="未找到公开人设图")
+    resp = requests.get(img_url, headers={"User-Agent": "StarlightPetStudio/1.0"}, timeout=(8, 25))
+    resp.raise_for_status()
+    suffix = Path(urlsplit(img_url).path).suffix or ".jpg"
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td) / ("portrait" + suffix)
+        tmp.write_bytes(resp.content)
+        rel = lib.import_picture(tmp, [name], "角色人设图", page=page_url, title=name, original=img_url)
+    lib.update(role, image=rel, model="")
+    return dict(file=rel, downloaded=True, source=page_url, url=img_url)
+
+
 def _lookup_public_character(name, work=""):
     """Best-effort public lookup via Jikan (MyAnimeList) and Wikipedia REST API."""
     query = f"{name} {work}".strip()

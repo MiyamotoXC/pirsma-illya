@@ -154,6 +154,22 @@ def handle(req):
         query = str(req.get("query", "")).strip()
         return dict(items=planner.suggest_characters(query, limit=int(req.get("limit", 8))))
 
+    if action == "select_character":
+        name = str(req.get("name", "")).strip()
+        work = str(req.get("work", "")).strip()
+        persona = str(req.get("persona", "")).strip()
+        if not name:
+            raise ValueError("请先输入桌宠名字")
+        lib.update(role, name=name, work=work, persona=persona)
+        portrait_res = dict(downloaded=False, source="")
+        # 开发者版或已启用 VIP 接口时，搜索/选定角色同时自动抓取一张人设图
+        if lib.is_dev_mode() or online.status().get("enabled"):
+            try:
+                portrait_res = planner.fetch_character_portrait(role, name, work, overwrite=bool(req.get("refreshPortrait", False)))
+            except Exception as exc:
+                portrait_res = dict(downloaded=False, source="人设图获取失败：" + str(exc))
+        return dict(portrait=portrait_res, state=_get_state(role))
+
     if action == "search_character":
         name = str(req.get("name", "")).strip()
         persona = str(req.get("persona", "")).strip()
