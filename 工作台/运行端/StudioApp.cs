@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Media;
+using System.Net;
 using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
@@ -56,8 +57,9 @@ internal sealed class StudioApp {
     readonly List<Dictionary<string, object>> lineItems = new List<Dictionary<string, object>>();
     readonly List<Dictionary<string, object>> motionItems = new List<Dictionary<string, object>>();
     readonly List<Dictionary<string, object>> roleItems = new List<Dictionary<string, object>>();
+    readonly List<Dictionary<string, object>> knownCharacters = new List<Dictionary<string, object>>();
     readonly List<Dictionary<string, object>> suggestItems = new List<Dictionary<string, object>>();
-    readonly DispatcherTimer suggestTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(320) };
+    readonly DispatcherTimer suggestTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
     int suggestSeq;
     string lastAutoPersona = "";
     SoundPlayer soundPlayer;
@@ -166,10 +168,10 @@ internal sealed class StudioApp {
             else OpenEnvFile();
         };
 
-        // 角色页（实时模糊搜索联想 + 按钮检索）
+        // 角色页（毫秒级本地实时模糊联想 + Bangumi 在线异步补全）
         suggestTimer.Tick += (s, e) => {
             suggestTimer.Stop();
-            FetchSuggestions(Part<TextBox>("charNameBox").Text.Trim(), false);
+            FetchOnlineSuggestions(Part<TextBox>("charNameBox").Text.Trim(), false);
         };
         var nameBox = Part<TextBox>("charNameBox");
         var pop = Part<Popup>("suggestPopup");
@@ -179,26 +181,47 @@ internal sealed class StudioApp {
             string q = nameBox.Text.Trim();
             suggestTimer.Stop();
             if (q.Length == 0) { pop.IsOpen = false; return; }
-            if (nameBox.IsKeyboardFocused) suggestTimer.Start();
+            // 1. 立即执行内存模糊匹配（零延迟，输入瞬间即出下拉提示）
+            var localHits = LocalFuzzyMatch(q);
+            RenderSuggestions(localHits, false);
+            // 2. 停顿 350ms 后在后台直连 Bangumi 补全更多二次元角色
+            suggestTimer.Start();
         };
+        nameBox.LostKeyboardFocus += (s, e) => { pop.IsOpen = false; };
+        win.Deactivated += (s, e) => { pop.IsOpen = false; };
+        win.LocationChanged += (s, e) => { pop.IsOpen = false; };
+        nav.SelectionChanged += (s, e) => { pop.IsOpen = false; };
         nameBox.PreviewKeyDown += (s, e) => {
             if (e.Key == Key.Escape) { pop.IsOpen = false; }
             else if (e.Key == Key.Down && pop.IsOpen && sList.Items.Count > 0) {
-                sList.SelectedIndex = 0;
-                sList.Focus();
+                sList.SelectedIndex = Math.Min(sList.Items.Count - 1, sList.SelectedIndex + 1);
+                e.Handled = true;
+            } else if (e.Key == Key.Up && pop.IsOpen && sList.Items.Count > 0) {
+                sList.SelectedIndex = Math.Max(0, sList.SelectedIndex - 1);
+                e.Handled = true;
+            } else if (e.Key == Key.Enter && pop.IsOpen && sList.Items.Count > 0) {
+                if (sList.SelectedIndex < 0) sList.SelectedIndex = 0;
+                ApplySelectedSuggestion();
                 e.Handled = true;
             }
         };
-        sList.MouseLeftButtonUp += (s, e) => ApplySelectedSuggestion();
-        sList.PreviewKeyDown += (s, e) => {
-            if (e.Key == Key.Enter) { ApplySelectedSuggestion(); e.Handled = true; }
-            else if (e.Key == Key.Escape) { pop.IsOpen = false; nameBox.Focus(); e.Handled = true; }
+        sList.PreviewMouseLeftButtonDown += (s, e) => {
+            var dep = e.OriginalSource as DependencyObject;
+            while (dep != null && !(dep is ListBoxItem)) dep = VisualTreeHelper.GetParent(dep);
+            var lbi = dep as ListBoxItem;
+            if (lbi != null) {
+                sList.SelectedIndex = sList.ItemContainerGenerator.IndexFromContainer(lbi);
+                ApplySelectedSuggestion();
+                e.Handled = true;
+            }
         };
         Part<Button>("searchIpBtn").Click += (s, e) => {
             string name = nameBox.Text.Trim();
             if (string.IsNullOrEmpty(name)) { Info("请先输入桌宠名字"); return; }
             suggestTimer.Stop();
-            FetchSuggestions(name, true);
+            var localHits = LocalFuzzyMatch(name);
+            RenderSuggestions(localHits, false);
+            FetchOnlineSuggestions(name, true);
         };
         Part<Button>("saveRoleBtn").Click += (s, e) => {
             RunAction("保存角色设定...", new Dictionary<string, object> {
@@ -447,80 +470,152 @@ internal sealed class StudioApp {
         });
     }
 
-    async void FetchSuggestions(string query, bool triggeredByButton) {
+    List<Dictionary<string, object>> LocalFuzzyMatch(string query) {
+        string q = query.ToLowerInvariant().Trim();
+        var scored = new List<KeyValuePair<double, Dictionary<string, object>>>();
+        foreach (var item in knownCharacters) {
+            string nm = Str(item, "name");
+            string wk = Str(item, "work");
+            string al = Str(item, "aliases");
+            string hay = (nm + " " + wk + " " + al).ToLowerInvariant();
+            double sc = 0;
+            if (nm.ToLowerInvariant() == q) sc = 1.0;
+            else if (nm.ToLowerInvariant().Contains(q)) sc = 0.95;
+            else if (al.ToLowerInvariant().Contains(q)) sc = 0.92;
+            else if (wk.ToLowerInvariant().Contains(q)) sc = 0.85;
+            else if (q.Length >= 2) {
+                int hit = 0;
+                foreach (char ch in q) if (hay.IndexOf(ch) >= 0) hit++;
+                double ratio = (double)hit / q.Length;
+                if (q.Length <= 2 && ratio >= 1.0) sc = 0.80;
+                else if (q.Length > 2 && ratio >= 0.67) sc = 0.75 * ratio;
+            }
+            if (sc > 0) {
+                var copy = new Dictionary<string, object>(item);
+                copy["display"] = string.IsNullOrEmpty(wk) ? nm : (nm + "  ·  " + wk);
+                scored.Add(new KeyValuePair<double, Dictionary<string, object>>(sc, copy));
+            }
+        }
+        scored.Sort((a, b) => b.Key.CompareTo(a.Key));
+        var list = new List<Dictionary<string, object>>();
+        for (int i = 0; i < Math.Min(8, scored.Count); i++) list.Add(scored[i].Value);
+        return list;
+    }
+
+    void RenderSuggestions(List<Dictionary<string, object>> items, bool keepClosedIfEmpty) {
+        suggestItems.Clear();
+        var sList = Part<ListBox>("suggestList");
+        sList.Items.Clear();
+        foreach (var it in items) {
+            suggestItems.Add(it);
+            var sp = new StackPanel();
+            sp.Children.Add(new TextBlock { Text = Str(it, "display"), FontWeight = FontWeights.SemiBold, FontSize = 13, Foreground = new SolidColorBrush(Color.FromRgb(57, 45, 75)) });
+            string desc = Str(it, "persona");
+            if (!string.IsNullOrEmpty(desc))
+                sp.Children.Add(new TextBlock { Text = desc, FontSize = 11, Foreground = new SolidColorBrush(Color.FromRgb(138, 116, 144)), TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 380, Margin = new Thickness(0, 2, 0, 0) });
+            sList.Items.Add(sp);
+        }
+        var pop = Part<Popup>("suggestPopup");
+        if (suggestItems.Count > 0) pop.IsOpen = true;
+        else if (keepClosedIfEmpty) pop.IsOpen = false;
+    }
+
+    List<Dictionary<string, object>> QueryBangumiDirect(string query) {
+        var result = new List<Dictionary<string, object>>();
+        try {
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            var req = (HttpWebRequest)WebRequest.Create("https://api.bgm.tv/v0/search/characters?limit=6");
+            req.Method = "POST";
+            req.ContentType = "application/json; charset=utf-8";
+            req.UserAgent = "StarlightPetStudio/1.0 (https://github.com/MiyamotoXC/pirsma-illya)";
+            req.Timeout = req.ReadWriteTimeout = 4000;
+            byte[] body = Encoding.UTF8.GetBytes(json.Serialize(new Dictionary<string, object> { { "keyword", query } }));
+            using (var rs = req.GetRequestStream()) rs.Write(body, 0, body.Length);
+            using (var resp = req.GetResponse())
+            using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8)) {
+                var parsed = json.Deserialize<Dictionary<string, object>>(sr.ReadToEnd());
+                foreach (Dictionary<string, object> item in ListObj(parsed, "data")) {
+                    string rawName = Str(item, "name").Trim();
+                    string cnName = "";
+                    foreach (Dictionary<string, object> info in ListObj(item, "infobox")) {
+                        if (Str(info, "key") == "简体中文名" && info.ContainsKey("value") && info["value"] is string) {
+                            cnName = Convert.ToString(info["value"]).Trim();
+                            break;
+                        }
+                    }
+                    string name = string.IsNullOrEmpty(cnName) ? rawName : cnName;
+                    if (string.IsNullOrEmpty(name)) continue;
+                    string summary = Str(item, "summary").Replace("\r", " ").Replace("\n", " ").Trim();
+                    if (summary.Length > 60) summary = summary.Substring(0, 60);
+                    string sub = (rawName != name && !string.IsNullOrEmpty(rawName)) ? rawName : "Bangumi";
+                    result.Add(new Dictionary<string, object> {
+                        { "name", name },
+                        { "work", sub == "Bangumi" ? "" : sub },
+                        { "persona", summary },
+                        { "source", "Bangumi" },
+                        { "display", name + "  ·  " + sub },
+                    });
+                }
+            }
+        } catch (Exception) { }
+        return result;
+    }
+
+    async void FetchOnlineSuggestions(string query, bool triggeredByButton) {
         if (string.IsNullOrWhiteSpace(query)) {
             Part<Popup>("suggestPopup").IsOpen = false;
             return;
         }
         int seq = ++suggestSeq;
-        if (triggeredByButton) SetStatus("正在模糊检索关联角色...");
-        try {
-            string reply = await Task.Run(() => CallBridge(new Dictionary<string, object> {
-                { "action", "suggest_characters" },
-                { "product", currentProduct },
-                { "query", query },
-                { "limit", 8 },
-            }));
-            if (seq != suggestSeq) return;
-            var parsed = json.Deserialize<Dictionary<string, object>>(reply);
-            if (!Convert.ToBoolean(parsed["ok"])) return;
-            var data = parsed["data"] as Dictionary<string, object>;
-            var arr = ListObj(data, "items");
+        if (triggeredByButton) SetStatus("正在检索关联角色...");
+        var onlineHits = await Task.Run(() => QueryBangumiDirect(query));
+        if (seq != suggestSeq) return;
 
-            suggestItems.Clear();
-            var sList = Part<ListBox>("suggestList");
-            sList.Items.Clear();
-            foreach (Dictionary<string, object> it in arr) {
-                suggestItems.Add(it);
-                var sp = new StackPanel();
-                sp.Children.Add(new TextBlock { Text = Str(it, "display"), FontWeight = FontWeights.SemiBold, FontSize = 13, Foreground = new SolidColorBrush(Color.FromRgb(57, 45, 75)) });
-                string desc = Str(it, "persona");
-                if (!string.IsNullOrEmpty(desc))
-                    sp.Children.Add(new TextBlock { Text = desc, FontSize = 11, Foreground = new SolidColorBrush(Color.FromRgb(138, 116, 144)), TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 380, Margin = new Thickness(0, 2, 0, 0) });
-                sList.Items.Add(sp);
-            }
+        // 合并本地命中与 Bangumi 在线命中并去重
+        var merged = LocalFuzzyMatch(query);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var m in merged) seen.Add(Str(m, "name"));
+        foreach (var o in onlineHits) {
+            string nm = Str(o, "name");
+            if (seen.Add(nm) && merged.Count < 8) merged.Add(o);
+        }
 
-            var pop = Part<Popup>("suggestPopup");
-            if (suggestItems.Count > 0) {
-                pop.IsOpen = true;
-                if (triggeredByButton) {
-                    SetStatus("找到 " + suggestItems.Count + " 个关联角色，请从下拉列表选择（同时自动获取首项人设图）");
-                    var first = suggestItems[0];
-                    if (string.IsNullOrEmpty(Str(state, "portraitPath"))) {
-                        RunAction("正在获取人设图...", new Dictionary<string, object> {
-                            { "action", "select_character" },
-                            { "product", currentProduct },
-                            { "role", currentRole },
-                            { "name", Str(first, "name") },
-                            { "work", Str(first, "work") },
-                            { "persona", string.IsNullOrWhiteSpace(Part<TextBox>("charPersonaBox").Text) ? Str(first, "persona") : Part<TextBox>("charPersonaBox").Text.Trim() },
-                        }, r => {
-                            ApplyState(r["state"] as Dictionary<string, object>);
-                            var pt = r["portrait"] as Dictionary<string, object>;
-                            if (pt != null && Convert.ToBoolean(pt["downloaded"]))
-                                SetStatus("已自动获取人设图，可在上方下拉列表切换其他关联角色");
-                        });
-                    }
-                }
-            } else {
-                pop.IsOpen = false;
-                if (triggeredByButton) {
-                    // 未命中联想列表时，直接按用户输入的名字尝试搜一张人设图
-                    RunAction("正在搜索角色人设图...", new Dictionary<string, object> {
+        // 只有输入框仍有焦点或由按钮触发时才更新弹出层
+        if (triggeredByButton || Part<TextBox>("charNameBox").IsKeyboardFocused)
+            RenderSuggestions(merged, true);
+
+        if (triggeredByButton) {
+            if (merged.Count > 0) {
+                var first = merged[0];
+                if (string.IsNullOrEmpty(Str(state, "portraitPath"))) {
+                    RunAction("正在获取人设图...", new Dictionary<string, object> {
                         { "action", "select_character" },
                         { "product", currentProduct },
                         { "role", currentRole },
-                        { "name", query },
-                        { "persona", Part<TextBox>("charPersonaBox").Text.Trim() },
+                        { "name", Str(first, "name") },
+                        { "work", Str(first, "work") },
+                        { "persona", string.IsNullOrWhiteSpace(Part<TextBox>("charPersonaBox").Text) ? Str(first, "persona") : Part<TextBox>("charPersonaBox").Text.Trim() },
                     }, r => {
                         ApplyState(r["state"] as Dictionary<string, object>);
                         var pt = r["portrait"] as Dictionary<string, object>;
-                        SetStatus(pt != null && Convert.ToBoolean(pt["downloaded"]) ? "已自动获取人设图" : "未找到公开人设图，可手动上传形象");
+                        SetStatus(pt != null && Convert.ToBoolean(pt["downloaded"]) ? "已自动获取人设图" : "已找到关联角色");
                     });
+                } else {
+                    SetStatus("找到 " + merged.Count + " 个关联角色，请从下拉列表选择");
                 }
+            } else {
+                RunAction("正在搜索角色人设图...", new Dictionary<string, object> {
+                    { "action", "select_character" },
+                    { "product", currentProduct },
+                    { "role", currentRole },
+                    { "name", query },
+                    { "persona", Part<TextBox>("charPersonaBox").Text.Trim() },
+                }, r => {
+                    ApplyState(r["state"] as Dictionary<string, object>);
+                    var pt = r["portrait"] as Dictionary<string, object>;
+                    SetStatus(pt != null && Convert.ToBoolean(pt["downloaded"]) ? "已自动获取人设图" : "未找到公开人设图，可手动上传形象");
+                });
             }
-        } catch (Exception) {
-            // 实时联想静默结束，不打断输入
         }
     }
 
@@ -664,6 +759,12 @@ internal sealed class StudioApp {
             currentProduct = Str(data, "product");
             currentRole = Str(data, "role");
             win.Title = "星光工房 · " + currentProduct;
+
+            // 缓存常用角色索引，用于输入时零延迟模糊联想
+            if (knownCharacters.Count == 0) {
+                foreach (Dictionary<string, object> kc in ListObj(data, "knownCharacters"))
+                    knownCharacters.Add(kc);
+            }
 
             // 作品列表
             var pBox = Part<ComboBox>("productBox");

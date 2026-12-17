@@ -193,13 +193,13 @@
             <Button x:Name="searchIpBtn" DockPanel.Dock="Right" Content="搜索角色" Margin="8,0,0,0"/>
             <TextBox x:Name="charNameBox"/>
            </DockPanel>
-           <Popup x:Name="suggestPopup" PlacementTarget="{Binding ElementName=charNameBox}" Placement="Bottom" AllowsTransparency="True" StaysOpen="False" PopupAnimation="Fade">
+           <Popup x:Name="suggestPopup" PlacementTarget="{Binding ElementName=charNameBox}" Placement="Bottom" AllowsTransparency="True" StaysOpen="True" Focusable="False">
             <Border Background="White" BorderBrush="#E5D5E4" BorderThickness="1" CornerRadius="12" Padding="5" Margin="0,4,0,0" MinWidth="{Binding ActualWidth, ElementName=charNameBox}" MaxHeight="240">
              <Border.Effect><DropShadowEffect BlurRadius="14" ShadowDepth="2" Color="#473051" Opacity="0.18"/></Border.Effect>
-             <ListBox x:Name="suggestList" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+             <ListBox x:Name="suggestList" BorderThickness="0" Background="Transparent" Focusable="False" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
               <ListBox.ItemContainerStyle>
                <Style TargetType="ListBoxItem">
-                <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/><Setter Property="Focusable" Value="False"/>
                 <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
                  <Border x:Name="bg" CornerRadius="8" Padding="10,8" Background="Transparent">
                   <ContentPresenter/>

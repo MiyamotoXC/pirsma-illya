@@ -105,6 +105,10 @@ def _get_state(role=""):
         productDir=str(lib.BASE),
         exePath=str(lib.BASE / "桌宠.exe"),
         products=_list_products(),
+        knownCharacters=[
+            dict(name=nm, work=wk, aliases=al, persona=ps, source="常用角色")
+            for nm, wk, al, ps in planner.KNOWN_ALIASES
+        ],
         devMode=lib.is_dev_mode(),
         teamProduct=(lib.BASE.name == "魔伊"),
         roles=roles,
