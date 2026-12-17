@@ -65,28 +65,44 @@ def _fuzzy_score(query, text):
     return max(seq if seq >= 0.58 else 0.0, hit * 0.8 if hit >= 0.67 else 0.0)
 
 
+BGM_HEADERS = {"User-Agent": "StarlightPetStudio/1.0 (https://github.com/MiyamotoXC/pirsma-illya)"}
+
+
+def _search_bangumi(keyword, limit=5):
+    """通过 Bangumi 公开角色接口检索中文/日文二次元角色与官图。"""
+    try:
+        r = requests.post(
+            "https://api.bgm.tv/v0/search/characters",
+            json={"keyword": keyword},
+            params={"limit": limit},
+            headers=BGM_HEADERS,
+            timeout=5,
+        )
+        if r.status_code == 200:
+            return r.json().get("data") or []
+    except Exception:
+        pass
+    return []
+
+
 def _lookup_online_suggestions(query):
-    """并发从公开维基与 Jikan 拉取关联角色名称（短超时，不卡界面）。"""
+    """并发从 Bangumi 与 Jikan 拉取二次元关联角色名称（短超时，不卡界面）。"""
     hits = []
 
-    def fetch_wiki():
+    def fetch_bgm():
         out = []
-        try:
-            r = requests.get(
-                "https://zh.wikipedia.org/w/api.php",
-                params={"action": "opensearch", "search": query, "limit": 6, "namespace": 0, "format": "json"},
-                headers={"User-Agent": "StarlightPetStudio/1.0"},
-                timeout=3.5,
-            )
-            if r.status_code == 200:
-                arr = r.json()
-                titles = arr[1] if len(arr) > 1 else []
-                descs = arr[2] if len(arr) > 2 else []
-                for i, title in enumerate(titles):
-                    desc = descs[i] if i < len(descs) else ""
-                    out.append(dict(name=title, work="", persona=desc[:60].strip(), source="维基百科"))
-        except Exception:
-            pass
+        for item in _search_bangumi(query, limit=6):
+            cn = ""
+            for info in item.get("infobox") or []:
+                if info.get("key") == "简体中文名" and isinstance(info.get("value"), str):
+                    cn = info["value"].strip()
+                    break
+            raw_name = (item.get("name") or "").strip()
+            display_name = cn or raw_name
+            if not display_name:
+                continue
+            summary = (item.get("summary") or "").replace("\r", " ").replace("\n", " ")[:60].strip()
+            out.append(dict(name=display_name, work=raw_name if raw_name != display_name else "", persona=summary, source="Bangumi"))
         return out
 
     def fetch_jikan():
@@ -95,7 +111,7 @@ def _lookup_online_suggestions(query):
             r = requests.get(
                 "https://api.jikan.moe/v4/characters",
                 params={"q": query, "limit": 4},
-                headers={"User-Agent": "StarlightPetStudio/1.0"},
+                headers=BGM_HEADERS,
                 timeout=3.5,
             )
             if r.status_code == 200:
@@ -110,11 +126,11 @@ def _lookup_online_suggestions(query):
         return out
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        f1 = pool.submit(fetch_wiki)
+        f1 = pool.submit(fetch_bgm)
         f2 = pool.submit(fetch_jikan)
         for fut in (f1, f2):
             try:
-                hits.extend(fut.result(timeout=4.0))
+                hits.extend(fut.result(timeout=5.5))
             except Exception:
                 pass
     return hits
@@ -183,50 +199,32 @@ def suggest_characters(query, limit=8):
 
 
 def _find_portrait_url(name, work=""):
-    """从公开动漫角色库与维基百科查找一张清晰的角色人设图 URL。"""
-    headers = {"User-Agent": "StarlightPetStudio/1.0"}
-    # 1. 优先尝试 Jikan（动漫角色官图清晰、单人居中比例高）
+    """优先从 Bangumi、其次 Jikan 查找准确的角色人设官图 URL。"""
+    # 1. Bangumi 精准中文/日文角色检索
+    for item in _search_bangumi(name, limit=5):
+        imgs = item.get("images") or {}
+        url = imgs.get("large") or imgs.get("medium") or ""
+        if url:
+            cid = item.get("id", "")
+            return url, f"https://bgm.tv/character/{cid}" if cid else "https://bgm.tv"
+
+    # 2. Jikan 动漫角色库
     queries = [name]
     for nm, wk, aliases, _ in KNOWN_ALIASES:
         if name == nm or name in aliases.split():
             en_tokens = [tok for tok in aliases.split() if tok.isascii() and len(tok) >= 3]
             if en_tokens:
                 queries.insert(0, en_tokens[0])
-            if nm != name:
-                queries.append(nm)
             break
     for q in dict.fromkeys(queries):
         try:
-            r = requests.get("https://api.jikan.moe/v4/characters", params={"q": q, "limit": 3}, headers=headers, timeout=6)
+            r = requests.get("https://api.jikan.moe/v4/characters", params={"q": q, "limit": 3}, headers=BGM_HEADERS, timeout=5)
             if r.status_code == 200:
                 for item in r.json().get("data", []):
                     imgs = item.get("images") or {}
                     url = (imgs.get("jpg") or {}).get("image_url") or (imgs.get("webp") or {}).get("image_url")
                     if url and "questionmark" not in url:
                         return url, item.get("url") or "https://myanimelist.net"
-        except Exception:
-            pass
-
-    # 2. 尝试中文与日文维基百科词条主图（pageimages）
-    for lang, q in (("zh", name), ("zh", f"{name} {work}".strip()), ("ja", name)):
-        if not q:
-            continue
-        try:
-            r = requests.get(
-                f"https://{lang}.wikipedia.org/w/api.php",
-                params={
-                    "action": "query", "generator": "search", "gsrsearch": q, "gsrlimit": 3,
-                    "prop": "pageimages", "pithumbsize": 800, "format": "json",
-                },
-                headers=headers,
-                timeout=6,
-            )
-            if r.status_code == 200:
-                pages = (r.json().get("query") or {}).get("pages") or {}
-                for page in sorted(pages.values(), key=lambda x: x.get("index", 99)):
-                    thumb = (page.get("thumbnail") or {}).get("source")
-                    if thumb:
-                        return thumb, f"https://{lang}.wikipedia.org/wiki/{page.get('title', '')}"
         except Exception:
             pass
     return "", ""
