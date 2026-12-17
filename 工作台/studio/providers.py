@@ -372,29 +372,205 @@ def finish_chibi(role):
     return saved
 
 
-def vip_search_images(role, name, requirement, count=10, tier="free"):
-    """按需求描述搜索并下载图片，用户免费版禁止联网下载，开发者版无限制。"""
+# 中文搜图需求词到二次元图库标签的常用映射
+SEARCH_TAG_HINTS = [
+    (r"全身|立绘", "full_body"),
+    (r"Q版|q版|二头身|三头身", "chibi"),
+    (r"战斗|挥剑|魔法|攻击", "action"),
+    (r"粉色|粉发|樱粉", "pink_theme"),
+    (r"白色|白裙|纯白", "white_dress"),
+    (r"蓝色|蔚蓝|水色", "blue_theme"),
+    (r"黑色|暗黑|哥特", "black_dress"),
+    (r"女仆", "maid"),
+    (r"校服|制服", "school_uniform"),
+    (r"和服|浴衣", "kimono"),
+    (r"微笑|开心|笑", "smile"),
+    (r"坐姿|坐着", "sitting"),
+    (r"兔耳|兔子", "rabbit_ears"),
+    (r"猫耳|猫咪", "cat_ears"),
+]
+
+
+def _booru_character_tag(name, work=""):
+    """提取角色在二次元图库（Safebooru/Danbooru）中的规范英文标签。"""
+    text = f"{name or ''} {work or ''}"
+    for pat, tags in DANBOORU_CHARACTER_TAGS:
+        if re.search(pat, text, re.I):
+            parts = [p.strip() for p in tags.split(",")]
+            if len(parts) >= 3:
+                return parts[2].replace("\\", "").replace(" ", "_")
+    return ""
+
+
+def _build_booru_tags(name, work, requirement, use_api=False):
+    import online
+    char_tag = _booru_character_tag(name, work)
+    extra = []
+    if use_api and online.status().get("enabled"):
+        try:
+            prompt = (
+                f"请将以下二次元角色搜图需求转为 1~3 个 Danbooru 英文下划线标签（如 kasugano_sora full_body white_dress），"
+                f"角色：「{name}」，需求：「{requirement}」。只输出空格分隔的英文标签，不要解释。"
+            )
+            raw = online.request_text(prompt, task="dialogue").strip().splitlines()[0]
+            for tok in re.findall(r"[a-z0-9_()]+", raw.lower()):
+                if tok not in ("1girl", "solo") and tok not in extra:
+                    extra.append(tok)
+        except Exception:
+            pass
+    if not extra:
+        if char_tag:
+            extra.append(char_tag)
+        for pat, tag in SEARCH_TAG_HINTS:
+            if re.search(pat, requirement or "", re.I) and tag not in extra:
+                extra.append(tag)
+        if not extra:
+            extra.append("1girl")
+    return " ".join(extra[:3])
+
+
+def search_image_candidates(role, name, requirement, count=12, tier="free"):
+    """按条件在线搜索二次元候选图片，仅返回预览信息不落盘下载到本地素材库。"""
     import online
     if not lib.is_dev_mode() and (tier != "paid" or not online.status().get("enabled")):
-        raise ValueError("按需求联网搜图下载为 VIP 功能，请先升级配置或直接上传本地图片。")
+        raise ValueError("按条件联网搜图预览为 VIP 功能，请先升级配置或直接上传本地图片。")
     limit = max(1, min(99, int(count)))
     req = (requirement or "").strip()
-    if not req:
-        raise ValueError("请填写图片需求描述")
-    if online.status().get("enabled"):
-        prompt = (
-            f"用户要为角色「{name}」搜索桌宠立绘图片，需求描述：「{req}」，目标数量：{limit} 张。\n"
-            "请给出 1 条最精准的搜索关键词（日文或英文均可），只输出搜索词本身，不要解释。"
-        )
-        query = online.request_text(prompt, task="dialogue").strip().splitlines()[0][:120]
-    else:
-        query = f"{name} {req}".strip()
-    found = discover(role, query=query)
-    pages = found.get("pages") or []
-    if not pages:
-        return dict(query=query, limit=limit, saved=0, message="未找到可采集网页，可先配置搜索密钥或直接上传本地图片。")
-    summary = collect(role, pages[:limit])
-    return dict(query=query, limit=limit, **summary)
+    d = draft(role)
+    char_name = (name or d.get("name") or "").strip()
+    if not req and not char_name:
+        raise ValueError("请输入图片需求描述或角色名字")
+
+    headers = {"User-Agent": "StarlightPetStudio/1.0 (https://github.com/MiyamotoXC/pirsma-illya)"}
+    tags = _build_booru_tags(char_name, d.get("work", ""), req, use_api=online.status().get("enabled"))
+    candidates = []
+    seen = set()
+
+    def _add(url, preview_url, title, source, width=0, height=0):
+        u = str(url or "").strip()
+        p = str(preview_url or u).strip()
+        if not u.startswith(("http://", "https://")) or u in seen:
+            return
+        seen.add(u)
+        candidates.append(dict(
+            url=u, previewUrl=p, title=title or Path(urlsplit(u).path).name,
+            source=source, width=int(width or 0), height=int(height or 0),
+        ))
+
+    # 1. Safebooru（全年龄安全二次元图库）
+    for q_tags in (tags, _booru_character_tag(char_name, d.get("work", "")) or "1girl"):
+        if len(candidates) >= limit or not q_tags:
+            continue
+        try:
+            r = requests.get(
+                "https://safebooru.org/index.php",
+                params={"page": "dapi", "s": "post", "q": "index", "json": 1, "limit": min(100, limit), "tags": f"{q_tags} solo"},
+                headers=headers, timeout=(8, 18),
+            )
+            if r.status_code == 200 and r.text.strip().startswith("["):
+                for item in r.json():
+                    fu = item.get("file_url") or ""
+                    su = item.get("sample_url") or fu
+                    pu = item.get("preview_url") or su
+                    if not fu and item.get("directory") and item.get("image"):
+                        fu = f"https://safebooru.org/images/{item['directory']}/{item['image']}"
+                        pu = f"https://safebooru.org/thumbnails/{item['directory']}/thumbnail_{item['image']}"
+                    if re.search(r"\.(jpg|jpeg|png|webp)(\?|$)", fu, re.I):
+                        _add(su or fu, pu or su or fu, f"Safebooru #{item.get('id', '')}", "Safebooru", item.get("width"), item.get("height"))
+                    if len(candidates) >= limit:
+                        break
+        except Exception:
+            pass
+        if candidates:
+            break
+
+    # 2. Danbooru（全年龄安全过滤 rating:g，补足剩余数量）
+    if len(candidates) < limit:
+        try:
+            dan_tags = " ".join(tags.split()[:2]) + " rating:g"
+            r = requests.get(
+                "https://danbooru.donmai.us/posts.json",
+                params={"limit": min(100, limit), "tags": dan_tags.strip()},
+                headers=headers, timeout=(8, 18),
+            )
+            if r.status_code == 200:
+                for item in r.json():
+                    fu = item.get("large_file_url") or item.get("file_url") or ""
+                    pu = item.get("preview_file_url") or fu
+                    if re.search(r"\.(jpg|jpeg|png|webp)(\?|$)", fu, re.I):
+                        _add(fu, pu, f"Danbooru #{item.get('id', '')}", "Danbooru", item.get("image_width"), item.get("image_height"))
+                    if len(candidates) >= limit:
+                        break
+        except Exception:
+            pass
+
+    # 3. Bangumi 角色官方图补充
+    if len(candidates) < limit and char_name:
+        try:
+            r = requests.post(
+                "https://api.bgm.tv/v0/search/characters?limit=6",
+                json={"keyword": char_name},
+                headers={**headers, "Content-Type": "application/json"},
+                timeout=(6, 12),
+            )
+            if r.status_code == 200:
+                for item in r.json().get("data", []):
+                    imgs = item.get("images") or {}
+                    large = imgs.get("large") or imgs.get("medium") or ""
+                    med = imgs.get("medium") or large
+                    if large:
+                        _add(large, med, f"Bangumi · {item.get('name', char_name)}", "Bangumi")
+                    if len(candidates) >= limit:
+                        break
+        except Exception:
+            pass
+
+    return dict(
+        query=tags,
+        limit=limit,
+        count=len(candidates),
+        candidates=candidates[:limit],
+        message=f"找到 {len(candidates)} 张预览图，勾选后点击「下载选中到本地」即可保存。" if candidates else "未找到匹配预览图，请尝试更简洁的关键词或角色名。",
+    )
+
+
+def download_selected_images(role, name, urls, requirement=""):
+    """仅下载用户勾选的候选图片并导入本作品本地素材库。"""
+    clean_urls = [str(u).strip() for u in (urls or []) if str(u).strip().startswith(("http://", "https://"))]
+    if not clean_urls:
+        raise ValueError("请先勾选至少一张想要下载的预览图")
+    d = draft(role)
+    char_name = (name or d.get("name") or role).strip()
+    headers = {"User-Agent": "StarlightPetStudio/1.0 (https://github.com/MiyamotoXC/pirsma-illya)"}
+    added = []
+    failed = {}
+
+    def _fetch_one(u):
+        with tempfile.TemporaryDirectory() as td:
+            fname = Path(urlsplit(u).path).name or "image.png"
+            dest = Path(td) / fname
+            with public_get(u, stream=True, headers=headers) as resp, dest.open("wb") as fp:
+                for chunk in resp.iter_content(131072):
+                    fp.write(chunk)
+            return import_picture(dest, [char_name], "网络精选", page=u, title=requirement or char_name, original=u)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        jobs = {pool.submit(_fetch_one, u): u for u in clean_urls}
+        for job in concurrent.futures.as_completed(jobs):
+            u = jobs[job]
+            try:
+                added.append(job.result())
+            except Exception as exc:
+                failed[u] = str(exc)
+
+    first_file = added[0] if added else ""
+    first_path = str(inside(lib.ROOT, first_file)) if first_file else ""
+    return dict(saved=len(added), added=added, firstFile=first_file, firstPath=first_path, failed=failed)
+
+
+def vip_search_images(role, name, requirement, count=10, tier="free"):
+    """兼容旧调用：返回搜图预览候选列表。"""
+    return search_image_candidates(role, name, requirement, count=count, tier=tier)
 
 
 def vip_search_audio(role, name, requirement, tier="free"):

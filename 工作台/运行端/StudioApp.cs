@@ -60,6 +60,11 @@ internal sealed class StudioApp {
     readonly List<Dictionary<string, object>> themeItems = new List<Dictionary<string, object>>();
     readonly List<Dictionary<string, object>> knownCharacters = new List<Dictionary<string, object>>();
     readonly List<Dictionary<string, object>> suggestItems = new List<Dictionary<string, object>>();
+    readonly List<Dictionary<string, object>> candidateItems = new List<Dictionary<string, object>>();
+    readonly HashSet<string> selectedCandidateUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, Border> candidateCardBorders = new Dictionary<string, Border>(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, Border> candidateCheckBadges = new Dictionary<string, Border>(StringComparer.OrdinalIgnoreCase);
+    int candidateRenderSeq;
     readonly DispatcherTimer suggestTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
     int suggestSeq;
     string lastAutoPersona = "";
@@ -155,6 +160,7 @@ internal sealed class StudioApp {
                 currentProduct = sel;
                 currentRole = "";
                 artStagePath = "";
+                RenderImageCandidates(null);
                 RunAction("切换作品中...", new Dictionary<string, object> { { "action", "state" }, { "product", currentProduct } }, ApplyState);
             }
         };
@@ -455,9 +461,9 @@ internal sealed class StudioApp {
         Part<Button>("searchImgBtn").Click += (s, e) => {
             if (IsUserEdition && !IsOnlineEnabled()) { OpenVipDialog(); return; }
             int cnt;
-            if (!int.TryParse(Part<TextBox>("imgCountBox").Text.Trim(), out cnt)) cnt = 10;
+            if (!int.TryParse(Part<TextBox>("imgCountBox").Text.Trim(), out cnt)) cnt = 12;
             cnt = Math.Max(1, Math.Min(99, cnt));
-            RunAction("正在按描述搜索图片...", new Dictionary<string, object> {
+            RunAction("正在按条件搜索预览图...", new Dictionary<string, object> {
                 { "action", "search_images" },
                 { "product", currentProduct },
                 { "role", currentRole },
@@ -465,9 +471,41 @@ internal sealed class StudioApp {
                 { "requirement", Part<TextBox>("imgReqBox").Text.Trim() },
                 { "count", cnt },
             }, res => {
+                var r = res != null ? res["result"] as Dictionary<string, object> : null;
+                RenderImageCandidates(ListObj(r, "candidates"));
+                SetStatus(r != null && !string.IsNullOrEmpty(Str(r, "message")) ? Str(r, "message") : "预览图加载完成");
+            });
+        };
+        Part<Button>("selectAllCandBtn").Click += (s, e) => {
+            foreach (var c in candidateItems) selectedCandidateUrls.Add(Str(c, "url"));
+            UpdateCandidateCardStyles();
+        };
+        Part<Button>("clearCandBtn").Click += (s, e) => {
+            selectedCandidateUrls.Clear();
+            UpdateCandidateCardStyles();
+        };
+        Part<Button>("dlSelectedImgBtn").Click += (s, e) => {
+            if (selectedCandidateUrls.Count == 0) { Info("请先点击勾选至少一张想要的预览图"); return; }
+            var urls = new List<string>(selectedCandidateUrls);
+            RunAction("正在下载选中的 " + urls.Count + " 张图片到本地素材库...", new Dictionary<string, object> {
+                { "action", "download_images" },
+                { "product", currentProduct },
+                { "role", currentRole },
+                { "name", Part<TextBox>("charNameBox").Text.Trim() },
+                { "requirement", Part<TextBox>("imgReqBox").Text.Trim() },
+                { "urls", urls.ToArray() },
+            }, res => {
                 ApplyState(res["state"] as Dictionary<string, object>);
                 var r = res["result"] as Dictionary<string, object>;
-                SetStatus("搜图完成，已保存 " + (r != null && r.ContainsKey("saved") ? r["saved"] : 0) + " 张");
+                string fRel = Str(r, "firstFile");
+                string fPath = Str(r, "firstPath");
+                if (!string.IsNullOrEmpty(fRel) && File.Exists(fPath)) {
+                    SetArtPreview(fRel, fPath, "raw", true);
+                    SelectImageByRel(fRel);
+                }
+                selectedCandidateUrls.Clear();
+                UpdateCandidateCardStyles();
+                SetStatus("已下载 " + (r != null && r.ContainsKey("saved") ? r["saved"] : 0) + " 张图片到本地素材库");
             });
         };
 
@@ -1183,6 +1221,122 @@ internal sealed class StudioApp {
         }
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) { Info("请先上传或选择一张图片"); return; }
         Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+    }
+
+    void RenderImageCandidates(ArrayList list) {
+        int seq = ++candidateRenderSeq;
+        candidateItems.Clear();
+        selectedCandidateUrls.Clear();
+        candidateCardBorders.Clear();
+        candidateCheckBadges.Clear();
+        var wrap = Part<WrapPanel>("imgCandidateWrap");
+        wrap.Children.Clear();
+        var panel = Part<StackPanel>("imgCandidatePanel");
+        if (list == null || list.Count == 0) {
+            panel.Visibility = Visibility.Collapsed;
+            return;
+        }
+        panel.Visibility = Visibility.Visible;
+        foreach (Dictionary<string, object> item in list) {
+            string url = Str(item, "url");
+            string previewUrl = Str(item, "previewUrl");
+            string srcLabel = Str(item, "source");
+            if (string.IsNullOrEmpty(url)) continue;
+            candidateItems.Add(item);
+
+            var img = new Image { Stretch = Stretch.Uniform, Margin = new Thickness(4) };
+            var loadingText = new TextBlock { Text = "加载中", FontSize = 11, Foreground = new SolidColorBrush(Color.FromRgb(165, 143, 164)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var checkMark = new TextBlock { Text = "✓", FontSize = 11, FontWeight = FontWeights.Bold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var badge = new Border {
+                Width = 20, Height = 20, CornerRadius = new CornerRadius(10),
+                Background = new SolidColorBrush(Color.FromArgb(140, 255, 255, 255)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(200, 175, 200)), BorderThickness = new Thickness(1.2),
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(5),
+                Child = checkMark,
+            };
+            checkMark.Visibility = Visibility.Collapsed;
+
+            var grid = new Grid();
+            grid.Children.Add(loadingText);
+            grid.Children.Add(img);
+            grid.Children.Add(badge);
+
+            var card = new Border {
+                Width = 104, Height = 128, Margin = new Thickness(0, 0, 8, 8), CornerRadius = new CornerRadius(11),
+                Background = new SolidColorBrush(Color.FromRgb(250, 244, 250)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(233, 220, 234)), BorderThickness = new Thickness(1.5),
+                Cursor = Cursors.Hand, ToolTip = srcLabel + "（点击勾选下载，右键浏览器查看原图）",
+                Child = grid,
+            };
+            var ctx = new ContextMenu();
+            var openItem = new MenuItem { Header = "浏览器查看原图" };
+            openItem.Click += (s, e) => { try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch (Exception) { } };
+            ctx.Items.Add(openItem);
+            card.ContextMenu = ctx;
+            card.MouseLeftButtonUp += (s, e) => {
+                if (selectedCandidateUrls.Contains(url)) selectedCandidateUrls.Remove(url);
+                else selectedCandidateUrls.Add(url);
+                UpdateCandidateCardStyles();
+            };
+
+            candidateCardBorders[url] = card;
+            candidateCheckBadges[url] = badge;
+            wrap.Children.Add(card);
+            LoadRemoteThumbnailAsync(previewUrl, img, loadingText, seq);
+        }
+        UpdateCandidateCardStyles();
+    }
+
+    async void LoadRemoteThumbnailAsync(string url, Image target, TextBlock placeholder, int seq) {
+        if (string.IsNullOrEmpty(url)) return;
+        byte[] data = await Task.Run(() => {
+            try {
+                ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+                var req = (HttpWebRequest)WebRequest.Create(url);
+                req.UserAgent = "StarlightPetStudio/1.0";
+                req.Timeout = req.ReadWriteTimeout = 10000;
+                using (var resp = req.GetResponse())
+                using (var stream = resp.GetResponseStream())
+                using (var ms = new MemoryStream()) {
+                    stream.CopyTo(ms);
+                    return ms.ToArray();
+                }
+            } catch (Exception) { return null; }
+        });
+        if (seq != candidateRenderSeq || data == null || data.Length == 0) return;
+        try {
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.DecodePixelWidth = 180;
+            bmp.StreamSource = new MemoryStream(data);
+            bmp.EndInit();
+            bmp.Freeze();
+            target.Source = bmp;
+            placeholder.Visibility = Visibility.Collapsed;
+        } catch (Exception) {
+            placeholder.Text = "预览失败";
+        }
+    }
+
+    void UpdateCandidateCardStyles() {
+        var accent = new SolidColorBrush(Color.FromRgb(200, 58, 119));
+        var normalBd = new SolidColorBrush(Color.FromRgb(233, 220, 234));
+        var normalBadgeBg = new SolidColorBrush(Color.FromArgb(150, 255, 255, 255));
+        var normalBadgeBd = new SolidColorBrush(Color.FromRgb(200, 175, 200));
+        foreach (var kv in candidateCardBorders) {
+            bool sel = selectedCandidateUrls.Contains(kv.Key);
+            kv.Value.BorderBrush = sel ? accent : normalBd;
+            kv.Value.BorderThickness = new Thickness(sel ? 2.4 : 1.5);
+            Border badge;
+            if (candidateCheckBadges.TryGetValue(kv.Key, out badge)) {
+                badge.Background = sel ? accent : normalBadgeBg;
+                badge.BorderBrush = sel ? accent : normalBadgeBd;
+                var mark = badge.Child as TextBlock;
+                if (mark != null) mark.Visibility = sel ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+        Part<TextBlock>("imgCandidateSummary").Text = "找到 " + candidateItems.Count + " 张预览图 · 已选 " + selectedCandidateUrls.Count + " 张";
     }
 
     void DeleteSelectedImages() {

@@ -465,15 +465,29 @@
           <Border x:Name="imgVipTag" DockPanel.Dock="Right" CornerRadius="8" Background="#FFF3DF" Padding="8,2" Visibility="Collapsed">
            <TextBlock Text="VIP" FontSize="11" FontWeight="Bold" Foreground="#B96D09"/>
           </Border>
-          <TextBlock Text="按描述自动搜图" FontSize="16" FontWeight="SemiBold"/>
+          <TextBlock Text="按条件搜图预览" FontSize="16" FontWeight="SemiBold"/>
          </DockPanel>
          <TextBlock x:Name="imgSearchHint" FontSize="12" Foreground="#8A7490" Margin="0,0,0,10" Visibility="Collapsed"/>
          <DockPanel>
-          <Button x:Name="searchImgBtn" DockPanel.Dock="Right" Style="{StaticResource VipBtn}" Content="搜索下载" Margin="8,0,0,0"/>
-          <TextBox x:Name="imgCountBox" DockPanel.Dock="Right" Width="62" Text="10" TextAlignment="Center" Margin="8,0,0,0" ToolTip="下载数量（1~99）"/>
+          <Button x:Name="searchImgBtn" DockPanel.Dock="Right" Style="{StaticResource VipBtn}" Content="搜索预览" Margin="8,0,0,0"/>
+          <TextBox x:Name="imgCountBox" DockPanel.Dock="Right" Width="62" Text="12" TextAlignment="Center" Margin="8,0,0,0" ToolTip="预览数量（1~99）"/>
           <TextBlock DockPanel.Dock="Right" Text="数量" VerticalAlignment="Center" Foreground="#7A6582" Margin="10,0,0,0"/>
-          <TextBox x:Name="imgReqBox" Text="粉色、战斗、全身"/>
+          <TextBox x:Name="imgReqBox" Text="白裙、全身"/>
          </DockPanel>
+
+         <!-- 搜索候选预览与勾选下载面板 -->
+         <StackPanel x:Name="imgCandidatePanel" Visibility="Collapsed" Margin="0,12,0,0">
+          <Border Height="1" Background="#F0E6F2" Margin="0,0,0,10"/>
+          <DockPanel Margin="0,0,0,8">
+           <Button x:Name="dlSelectedImgBtn" DockPanel.Dock="Right" Style="{StaticResource PrimaryBtn}" Content="下载选中到本地" Padding="12,6" FontSize="12" Margin="8,0,0,0"/>
+           <Button x:Name="clearCandBtn" DockPanel.Dock="Right" Content="清空" Padding="9,6" FontSize="12" Margin="6,0,0,0"/>
+           <Button x:Name="selectAllCandBtn" DockPanel.Dock="Right" Content="全选" Padding="9,6" FontSize="12"/>
+           <TextBlock x:Name="imgCandidateSummary" FontSize="12" Foreground="#7A6582" VerticalAlignment="Center"/>
+          </DockPanel>
+          <ScrollViewer MaxHeight="248" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+           <WrapPanel x:Name="imgCandidateWrap"/>
+          </ScrollViewer>
+         </StackPanel>
         </StackPanel>
        </Border>
       </StackPanel>

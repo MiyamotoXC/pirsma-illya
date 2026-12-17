@@ -312,7 +312,11 @@ def handle(req):
 
     if action == "search_images":
         tier = "paid" if online.status().get("enabled") else "free"
-        res = api.vip_search_images(role, req.get("name") or role, req.get("requirement", ""), count=int(req.get("count", 10)), tier=tier)
+        res = api.search_image_candidates(role, req.get("name") or role, req.get("requirement", ""), count=int(req.get("count", 12)), tier=tier)
+        return dict(result=res)
+
+    if action == "download_images":
+        res = api.download_selected_images(role, req.get("name") or role, req.get("urls") or [], requirement=str(req.get("requirement", "")).strip())
         return dict(result=res, state=_get_state(role))
 
     if action == "search_audio":
