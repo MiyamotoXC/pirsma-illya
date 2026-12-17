@@ -108,7 +108,7 @@ def walking(directory,role):
     return result
 
 
-def _estimate_portrait(rgba, mask, top, height, h, w, band, face_band, width_ratio, scale):
+def _estimate_portrait(rgba, mask, top, height, h, w, band, face_band, width_ratio, scale, dark_thresh=112):
     """按指定头身比例在面部区间内定位双眼、嘴部、颈轴与四肢关节。"""
     def row(v):
         return round(top + v * height)
@@ -121,7 +121,7 @@ def _estimate_portrait(rgba, mask, top, height, h, w, band, face_band, width_rat
         return [round(float(np.clip((center + u * width) / w, 0, 1)), 5), round(row(v) / h, 5)]
     def rect(u, v, du, dv):
         return pt(u - du, v - dv) + pt(u + du, v + dv)
-    dark = mask & (rgba[:, :, :3].mean(axis=2) < 112)
+    dark = mask & (rgba[:, :, :3].mean(axis=2) < dark_thresh)
     a, b = row(band[0]), row(band[1])
     left, right = max(0, int(center - .14 * width)), min(w, int(center + .14 * width))
     stripe = dark[a:b, left:right]
@@ -186,15 +186,16 @@ def portrait(file):
     height = bottom - top
     if height < 240:
         raise ValueError("立绘高度不足")
-    # 依次匹配 Q 版比例与常规二次元立绘比例（兼容普通全身官图）
+    # 依次匹配 Q 版比例、常规二次元立绘比例与浅色瞳孔立绘
     profiles = [
-        ((.136, .247), (.12, .24), .75, 1.0),
-        ((.055, .175), (.045, .18), .52, .65),
+        ((.136, .247), (.12, .24), .75, 1.0, 112),
+        ((.055, .175), (.045, .18), .52, .65, 112),
+        ((.10, .26), (.08, .25), .68, .92, 152),
     ]
     last_err = None
-    for band, face_band, width_ratio, scale in profiles:
+    for band, face_band, width_ratio, scale, thresh in profiles:
         try:
-            return _estimate_portrait(rgba, mask, top, height, h, w, band, face_band, width_ratio, scale)
+            return _estimate_portrait(rgba, mask, top, height, h, w, band, face_band, width_ratio, scale, dark_thresh=thresh)
         except ValueError as err:
             last_err = err
     raise last_err
