@@ -150,6 +150,10 @@ def handle(req):
         lib.switch_product(created.name)
         return _get_state("pet")
 
+    if action == "suggest_characters":
+        query = str(req.get("query", "")).strip()
+        return dict(items=planner.suggest_characters(query, limit=int(req.get("limit", 8))))
+
     if action == "search_character":
         name = str(req.get("name", "")).strip()
         persona = str(req.get("persona", "")).strip()

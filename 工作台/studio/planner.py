@@ -1,6 +1,7 @@
-"""VIP character existence lookup & editable character blueprint planner."""
+"""角色模糊检索、关联名称联想与可编辑方案规划。"""
+import concurrent.futures
+import difflib
 import json
-import urllib.parse
 
 import requests
 
@@ -8,6 +9,177 @@ import library as lib
 import motion_designer
 import online
 import pipeline
+
+# 常见动漫与游戏角色别名库（支持昵称、简称与原名互相模糊联想）
+KNOWN_ALIASES = [
+    ("春日野穹", "缘之空", "穹妹 穹 春日野 sora", "银发双马尾少女，性格怕生傲娇又依赖哥哥，话少但内心细腻温柔。"),
+    ("伊莉雅丝菲尔·冯·爱因兹贝伦", "魔法少女伊莉雅", "伊莉雅 illya 魔伊 红宝石", "元气善良的魔法少女，天真活泼、重视伙伴，偶尔会吐槽。"),
+    ("克洛伊·冯·爱因兹贝伦", "魔法少女伊莉雅", "小黑 kuro 克洛伊 魔伊", "自信俏皮又带点毒舌的褐发少女，喜欢捉弄人但内心重情义。"),
+    ("美游·艾德费尔特", "魔法少女伊莉雅", "美游 miyu 魔伊 蓝宝石", "冷静认真、家务全能的黑长直少女，外表淡然却非常珍视伊莉雅。"),
+    ("初音未来", "VOCALOID", "初音 miku 葱娘 公主殿下", "苍绿色双马尾虚拟歌姬，元气开朗、热爱音乐与舞台，充满未来感。"),
+    ("雷姆", "Re:从零开始的异世界生活", "雷姆 rem 蕾姆 女仆", "蓝发短发女仆少女，温柔体贴、做事利落，对珍视之人极度忠诚。"),
+    ("拉姆", "Re:从零开始的异世界生活", "拉姆 ram 姐姐 女仆", "粉发毒舌傲娇的姐姐女仆，言辞犀利但十分疼爱妹妹雷姆。"),
+    ("爱蜜莉雅", "Re:从零开始的异世界生活", "爱蜜莉雅 emilia 艾米莉亚 emt", "银发紫瞳半精灵少女，善良纯粹、温柔认真，带点天然呆。"),
+    ("芙莉莲", "葬送的芙莉莲", "芙莉莲 frieren 精灵 魔法使", "活了千年的银发精灵魔法使，语调平淡悠闲，热爱收集奇特魔法。"),
+    ("后藤一里", "孤独摇滚！", "波奇酱 波奇 bocchi 小孤独 后藤", "粉发社恐吉他少女，内心戏丰富但弹起吉他时格外专注闪耀。"),
+    ("御坂美琴", "某科学的超电磁炮", "炮姐 哔哩哔哩 美琴 misaka 超电磁炮", "茶发短发电击使少女，爽朗好胜、正义感强，藏着少女心与傲娇。"),
+    ("芙宁娜", "原神", "芙宁娜 furina 水神 芙芙", "华丽优雅又爱演戏的枫丹大明星，表面高调傲娇，内心温柔敏感。"),
+    ("胡桃", "原神", "胡桃 hutao 堂主 往生堂", "古灵精怪的往生堂堂主，语调轻快跳脱、爱讲冷笑话却通透豁达。"),
+    ("甘雨", "原神", "甘雨 ganyu 椰羊 秘书", "温柔认真的半仙秘书，工作勤恳细致，略微怕生且容易犯困。"),
+    ("雷电将军", "原神", "雷神 影 巴尔泽布 raiden", "威严沉稳的稻妻雷神，言辞简练果断，私下对甜点心毫无抵抗力。"),
+    ("流萤", "崩坏：星穹铁道", "流萤 firefly 萨姆 萤宝", "温柔坚强的少女，珍惜平凡日常，战斗时却果敢耀眼。"),
+    ("三月七", "崩坏：星穹铁道", "三月七 march7th 看板娘", "活泼爱拍照的粉蓝发少女，吐槽犀利又热心肠，总是元气满满。"),
+    ("银狼", "崩坏：星穹铁道", "银狼 silverwolf 骇客", "酷爱打游戏的超级骇客，说话随性干练，把一切挑战当作通关游戏。"),
+    ("康娜卡姆依", "小林家的龙女仆", "康娜 kanna 康娜酱 小龙", "呆萌软糯的小幼龙，语速偏慢声音轻柔，对新鲜食物充满好奇。"),
+    ("阿尔托莉雅·潘德拉贡", "Fate系列", "呆毛王 saber 吾王 亚瑟王 阿尔托莉雅", "端庄正直的骑士王，语调凛然认真，对美食格外执着。"),
+    ("远坂凛", "Fate系列", "远坂凛 rin 大小姐", "红衣双马尾魔术师，精明自信、口硬心软的典型傲娇大小姐。"),
+    ("时崎狂三", "约会大作战", "狂三 kurumi 精灵", "优雅神秘的黑发异色瞳少女，语气温文从容，自带捉摸不透的魅力。"),
+    ("樱岛麻衣", "青春猪头少年", "樱岛麻衣 麻衣学姐 mai", "气质清冷的国民学姐，说话直爽偶尔腹黑，其实非常体贴温柔。"),
+    ("雪之下雪乃", "我的青春恋爱物语果然有问题", "雪乃 雪之下 yukino", "黑长直高岭之花，毒舌理性、追求完美，私下十分喜欢猫咪。"),
+    ("土间埋", "干物妹！小埋", "小埋 umaru 干物妹", "在外完美优雅、回家立刻披上仓鼠披风喝可乐打游戏的反差萌少女。"),
+    ("结城明日奈", "刀剑神域", "亚丝娜 asuna 闪光", "温柔坚韧的细剑剑士，擅长料理与照顾伙伴，关键时刻果断可靠。"),
+    ("绫波丽", "新世纪福音战士", "绫波丽 rei 三无 eva", "蓝发红瞳少女，语调轻柔平静、寡言少语，带着淡然纯粹的气质。"),
+    ("惣流·明日香·兰格雷", "新世纪福音战士", "明日香 asuka 傲娇 eva", "红发双马尾王牌驾驶员，骄傲好胜、言辞犀利，内心渴望被认可。"),
+]
+
+
+def _fuzzy_score(query, text):
+    """计算中文/英文混合模糊匹配相似度，避免无关单字误命中。"""
+    q = query.lower().strip()
+    t = text.lower()
+    if not q or not t:
+        return 0.0
+    if q == t:
+        return 1.0
+    if q in t:
+        return 0.88 + 0.1 * (len(q) / max(len(t), 1))
+    # 英文/拼音要求较高顺序相似度，避免散落字母误匹配（如 miku 误配 kurumi）
+    if q.isascii():
+        seq = difflib.SequenceMatcher(None, q, t).ratio()
+        return seq if seq >= 0.72 else 0.0
+    # 中文简称：2字需全部命中，3字及以上需至少命中2/3
+    hit = sum(1 for ch in q if ch in t) / len(q)
+    seq = difflib.SequenceMatcher(None, q, t).ratio()
+    if len(q) <= 2:
+        return max(seq if seq >= 0.65 else 0.0, 0.82 if hit == 1.0 else 0.0)
+    return max(seq if seq >= 0.58 else 0.0, hit * 0.8 if hit >= 0.67 else 0.0)
+
+
+def _lookup_online_suggestions(query):
+    """并发从公开维基与 Jikan 拉取关联角色名称（短超时，不卡界面）。"""
+    hits = []
+
+    def fetch_wiki():
+        out = []
+        try:
+            r = requests.get(
+                "https://zh.wikipedia.org/w/api.php",
+                params={"action": "opensearch", "search": query, "limit": 6, "namespace": 0, "format": "json"},
+                headers={"User-Agent": "StarlightPetStudio/1.0"},
+                timeout=3.5,
+            )
+            if r.status_code == 200:
+                arr = r.json()
+                titles = arr[1] if len(arr) > 1 else []
+                descs = arr[2] if len(arr) > 2 else []
+                for i, title in enumerate(titles):
+                    desc = descs[i] if i < len(descs) else ""
+                    out.append(dict(name=title, work="", persona=desc[:60].strip(), source="维基百科"))
+        except Exception:
+            pass
+        return out
+
+    def fetch_jikan():
+        out = []
+        try:
+            r = requests.get(
+                "https://api.jikan.moe/v4/characters",
+                params={"q": query, "limit": 4},
+                headers={"User-Agent": "StarlightPetStudio/1.0"},
+                timeout=3.5,
+            )
+            if r.status_code == 200:
+                for item in r.json().get("data", [])[:4]:
+                    name_cn = item.get("name_kanji") or item.get("name") or ""
+                    en = item.get("name") or ""
+                    label = name_cn if name_cn else en
+                    about = (item.get("about") or "").replace("\n", " ")[:60].strip()
+                    out.append(dict(name=label, work=en if label != en else "", persona=about, source="动漫角色库"))
+        except Exception:
+            pass
+        return out
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(fetch_wiki)
+        f2 = pool.submit(fetch_jikan)
+        for fut in (f1, f2):
+            try:
+                hits.extend(fut.result(timeout=4.0))
+            except Exception:
+                pass
+    return hits
+
+
+def suggest_characters(query, limit=8):
+    """根据输入词进行模糊匹配，返回本地别名库 + 联网公开源的关联角色名单。"""
+    q = (query or "").strip()
+    if not q:
+        return []
+
+    scored = []
+    seen = set()
+
+    # 1. 本地角色别名与简称模糊匹配（毫秒级，支持昵称反查原名）
+    for name, work, aliases, persona in KNOWN_ALIASES:
+        haystack = f"{name} {work} {aliases}"
+        best = max(
+            _fuzzy_score(q, name),
+            _fuzzy_score(q, work) * 0.92,
+            max((_fuzzy_score(q, tok) for tok in aliases.split()), default=0.0) * 0.98,
+            _fuzzy_score(q, haystack) * 0.85,
+        )
+        if best >= 0.48:
+            seen.add(name)
+            scored.append((best, dict(name=name, work=work, persona=persona, source="常用角色")))
+
+    # 2. 本机已有作品中的角色模糊匹配
+    if lib.PRODUCTS.is_dir():
+        for prod in lib.PRODUCTS.iterdir():
+            drafts_dir = prod / "制作草稿"
+            if not drafts_dir.is_dir():
+                continue
+            for df in drafts_dir.glob("*.json"):
+                if df.name.endswith((".plan.json", ".workflow.json", ".reviews.json", ".采集.json")):
+                    continue
+                try:
+                    data = lib.read(df)
+                except Exception:
+                    continue
+                cname = str(data.get("name", "")).strip()
+                if not cname or cname in seen:
+                    continue
+                score = _fuzzy_score(q, f"{cname} {prod.name} {data.get('work', '')}")
+                if score >= 0.52:
+                    seen.add(cname)
+                    scored.append((score, dict(name=cname, work=data.get("work") or prod.name, persona=data.get("persona", ""), source="本机作品")))
+
+    scored.sort(key=lambda x: -x[0])
+    results = [item for _, item in scored[:limit]]
+
+    # 3. 联网补充更多公开关联名称（维基 + 动漫角色库）
+    if len(results) < limit:
+        for item in _lookup_online_suggestions(q):
+            nm = item["name"].strip()
+            if nm and nm not in seen:
+                seen.add(nm)
+                results.append(item)
+                if len(results) >= limit:
+                    break
+
+    for item in results:
+        work = item.get("work", "").strip()
+        item["display"] = f"{item['name']}  ·  {work}" if work else f"{item['name']}  ·  {item.get('source', '')}"
+    return results[:limit]
 
 
 def _lookup_public_character(name, work=""):
@@ -97,16 +269,23 @@ def research_character(name, work="", persona="", tier="free", allow_fallback=Tr
 
     # Local / fallback blueprint
     exists_known = bool(public_hits)
-    detected_work = work or (public_hits[0]["title"] if public_hits else "原创角色")
+    # 优先用别名库精确命中的官方中文原设
+    alias_hit = next((item for item in suggest_characters(name, limit=3) if item.get("source") == "常用角色"), None)
+    if alias_hit:
+        exists_known = True
+    detected_work = work or (alias_hit["work"] if alias_hit else (public_hits[0]["title"] if public_hits else "原创角色"))
     detected_persona = persona or (
-        (public_hits[0].get("summary") or "")[:60].strip()
-        if public_hits and public_hits[0].get("summary")
-        else "元气温柔、喜欢陪伴聊天，语气自然亲切"
+        alias_hit["persona"] if alias_hit and alias_hit.get("persona")
+        else ((public_hits[0].get("summary") or "")[:60].strip() if public_hits and public_hits[0].get("summary") else "元气温柔、喜欢陪伴聊天，语气自然亲切")
     )
     match_note = (
-        f"已检索到角色/IP：{public_hits[0]['title']}（{public_hits[0]['source']}），未填性格时已默认采用原设"
-        if public_hits
-        else "未检索到公开词条，已按自定义/原创角色生成基础方案"
+        f"已匹配角色：{alias_hit['name']}（{alias_hit['work']}）"
+        if alias_hit
+        else (
+            f"已检索到角色：{public_hits[0]['title']}（{public_hits[0]['source']}）"
+            if public_hits
+            else "未检索到公开词条，已按自定义角色生成方案"
+        )
     )
     dialogue_plan = []
     scene_emotions = {
