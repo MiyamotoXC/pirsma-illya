@@ -1,0 +1,767 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Media;
+using System.Reflection;
+using System.Text;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Microsoft.Win32;
+
+internal sealed class StudioApp {
+    // 默认本机编译为开发者版（无限权限、极简文案）；传入 /define:USER_EDITION 编译为用户分发版
+#if USER_EDITION
+    static readonly bool IsUserEdition = true;
+#else
+    static readonly bool IsUserEdition = false;
+#endif
+
+    static readonly string[,] ScenePairs = {
+        {"startup", "开场问候"},
+        {"tap", "点击互动"},
+        {"morning", "早安问候"},
+        {"noon", "午安问候"},
+        {"evening", "晚间问候"},
+        {"goodnight", "晚安告别"},
+        {"birthday", "生日祝福"},
+        {"focus_start", "专注开始"},
+        {"focus_end", "专注结束"},
+        {"break", "休息提醒"},
+        {"custom", "日常自定义"},
+    };
+
+    readonly Window win;
+    readonly string projectRoot;
+    readonly string pythonExe;
+    readonly string bridgeScript;
+    readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
+
+    Dictionary<string, object> state;
+    string currentProduct = "魔伊";
+    string currentRole = "";
+    bool busy;
+    bool syncingUi;
+
+    readonly List<Dictionary<string, object>> imageItems = new List<Dictionary<string, object>>();
+    readonly List<Dictionary<string, object>> lineItems = new List<Dictionary<string, object>>();
+    readonly List<Dictionary<string, object>> motionItems = new List<Dictionary<string, object>>();
+    readonly List<Dictionary<string, object>> roleItems = new List<Dictionary<string, object>>();
+    SoundPlayer soundPlayer;
+
+    StudioApp(string initialProduct) {
+        string baseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
+        projectRoot = File.Exists(Path.Combine(baseDir, "工作台", "studio", "studio_bridge.py"))
+            ? baseDir
+            : Path.GetFullPath(Path.Combine(baseDir, "..", ".."));
+        pythonExe = Path.Combine(projectRoot, ".runtime", "Scripts", "python.exe");
+        bridgeScript = Path.Combine(projectRoot, "工作台", "studio", "studio_bridge.py");
+        if (!string.IsNullOrEmpty(initialProduct)) currentProduct = initialProduct;
+
+        using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Studio.xaml")) {
+            win = (Window)XamlReader.Load(s);
+        }
+
+        InitChromeAndDefaults();
+        BindEvents();
+    }
+
+    T Part<T>(string name) where T : class { return (T)win.FindName(name); }
+
+    void InitChromeAndDefaults() {
+        // 拖动窗口
+        Part<UIElement>("titleBar").MouseLeftButtonDown += (s, e) => { if (e.ButtonState == MouseButtonState.Pressed) win.DragMove(); };
+        Part<UIElement>("brandArea").MouseLeftButtonDown += (s, e) => { if (e.ButtonState == MouseButtonState.Pressed) win.DragMove(); };
+        Part<Button>("minBtn").Click += (s, e) => { win.WindowState = WindowState.Minimized; };
+        Part<Button>("closeBtn").Click += (s, e) => { win.Close(); };
+
+        // 场景与评分下拉选项
+        var sceneBox = Part<ComboBox>("sceneBox");
+        for (int i = 0; i < ScenePairs.GetLength(0); i++) sceneBox.Items.Add(ScenePairs[i, 1]);
+        sceneBox.SelectedIndex = 1;
+
+        var ratingBox = Part<ComboBox>("ratingBox");
+        for (int i = 5; i >= 1; i--) ratingBox.Items.Add(i + " 分");
+        ratingBox.SelectedIndex = 0;
+
+        // 区分开发者极简模式与用户版提示
+        if (IsUserEdition) {
+            Part<TextBlock>("editionText").Text = "免费版";
+            Part<Button>("vipBtn").Content = "VIP 版";
+            Part<TextBlock>("charHintText").Text = "性格留空将自动检索原设；免费版请自行上传本地形象与音频。";
+            Part<Border>("imgVipTag").Visibility = Visibility.Visible;
+            Part<TextBlock>("imgSearchHint").Text = "VIP 可按描述智能搜图并下载（最多 99 张）。";
+            Part<TextBlock>("imgSearchHint").Visibility = Visibility.Visible;
+            Part<TextBlock>("audioVipHint").Text = "按描述自动搜索音源为 VIP 功能，免费版请直接上传本地音频。";
+            Part<TextBlock>("audioVipHint").Visibility = Visibility.Visible;
+            Part<Border>("motionQuotaPill").Visibility = Visibility.Visible;
+        } else {
+            Part<TextBlock>("editionText").Text = "开发版";
+            Part<Button>("vipBtn").Content = "模型配置";
+            Part<TextBlock>("charHintText").Text = "";
+            Part<TextBlock>("charHintText").Visibility = Visibility.Collapsed;
+        }
+    }
+
+    void BindEvents() {
+        // 侧栏页面切换
+        var nav = Part<ListBox>("navList");
+        string[] titles = { "角色", "形象", "语音", "动作" };
+        FrameworkElement[] pages = {
+            Part<FrameworkElement>("pageRole"),
+            Part<FrameworkElement>("pageArt"),
+            Part<FrameworkElement>("pageVoice"),
+            Part<FrameworkElement>("pageMotion"),
+        };
+        nav.SelectionChanged += (s, e) => {
+            int idx = nav.SelectedIndex;
+            if (idx < 0 || idx >= pages.Length) return;
+            Part<TextBlock>("pageTitle").Text = titles[idx];
+            for (int i = 0; i < pages.Length; i++)
+                pages[i].Visibility = i == idx ? Visibility.Visible : Visibility.Collapsed;
+            Part<ScrollViewer>("scroller").ScrollToTop();
+        };
+
+        // 作品与角色切换
+        Part<ComboBox>("productBox").SelectionChanged += (s, e) => {
+            if (syncingUi) return;
+            var sel = Part<ComboBox>("productBox").SelectedItem as string;
+            if (!string.IsNullOrEmpty(sel) && sel != currentProduct) {
+                currentProduct = sel;
+                currentRole = "";
+                RunAction("切换作品中...", new Dictionary<string, object> { { "action", "state" }, { "product", currentProduct } }, ApplyState);
+            }
+        };
+        Part<ComboBox>("teamRoleBox").SelectionChanged += (s, e) => {
+            if (syncingUi) return;
+            int idx = Part<ComboBox>("teamRoleBox").SelectedIndex;
+            if (idx >= 0 && idx < roleItems.Count) {
+                currentRole = Str(roleItems[idx], "id");
+                RunAction("加载角色中...", new Dictionary<string, object> { { "action", "state" }, { "product", currentProduct }, { "role", currentRole } }, ApplyState);
+            }
+        };
+        Part<Button>("newProductBtn").Click += (s, e) => OnNewProduct();
+        Part<Button>("openDirBtn").Click += (s, e) => {
+            string dir = Str(state, "productDir");
+            if (Directory.Exists(dir)) Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
+        };
+        Part<Button>("launchBtn").Click += (s, e) => OnLaunchPet();
+        Part<Button>("vipBtn").Click += (s, e) => OpenVipDialog();
+
+        // 角色页
+        Part<Button>("searchIpBtn").Click += (s, e) => {
+            string name = Part<TextBox>("charNameBox").Text.Trim();
+            if (string.IsNullOrEmpty(name)) { Info("请先输入桌宠名字"); return; }
+            RunAction("搜索角色设定中...", new Dictionary<string, object> {
+                { "action", "search_character" },
+                { "product", currentProduct },
+                { "role", currentRole },
+                { "name", name },
+                { "persona", Part<TextBox>("charPersonaBox").Text.Trim() },
+            }, res => {
+                var plan = res["plan"] as Dictionary<string, object>;
+                if (plan != null) {
+                    if (string.IsNullOrWhiteSpace(Part<TextBox>("charPersonaBox").Text))
+                        Part<TextBox>("charPersonaBox").Text = Str(plan, "persona");
+                    SetStatus(Str(plan, "match_note"));
+                }
+            });
+        };
+        Part<Button>("saveRoleBtn").Click += (s, e) => {
+            RunAction("保存角色设定...", new Dictionary<string, object> {
+                { "action", "save_character" },
+                { "product", currentProduct },
+                { "role", currentRole },
+                { "name", Part<TextBox>("charNameBox").Text.Trim() },
+                { "persona", Part<TextBox>("charPersonaBox").Text.Trim() },
+            }, data => { ApplyState(data); SetStatus("角色设定已保存"); });
+        };
+        Part<Button>("publishBtn").Click += (s, e) => {
+            RunAction("正在生成并发布桌宠...", new Dictionary<string, object> {
+                { "action", "publish_character" },
+                { "product", currentProduct },
+                { "role", currentRole },
+                { "name", Part<TextBox>("charNameBox").Text.Trim() },
+                { "persona", Part<TextBox>("charPersonaBox").Text.Trim() },
+            }, res => {
+                ApplyState(res["state"] as Dictionary<string, object>);
+                SetStatus("发布完成");
+                Info("桌宠已发布完成，点击左侧「启动桌宠」即可使用。");
+            });
+        };
+
+        // 形象页
+        Part<ListBox>("imageList").SelectionChanged += (s, e) => {
+            int idx = Part<ListBox>("imageList").SelectedIndex;
+            if (idx >= 0 && idx < imageItems.Count) ShowImage(Part<Image>("artPreview"), Part<TextBlock>("artEmptyText"), Str(imageItems[idx], "path"));
+        };
+        Part<Button>("uploadArtBtn").Click += (s, e) => {
+            var dlg = new OpenFileDialog { Multiselect = true, Filter = "图片文件|*.png;*.jpg;*.jpeg;*.webp;*.bmp" };
+            if (dlg.ShowDialog(win) != true) return;
+            RunAction("正在导入并处理形象...", new Dictionary<string, object> {
+                { "action", "upload_images" },
+                { "product", currentProduct },
+                { "role", currentRole },
+                { "name", Part<TextBox>("charNameBox").Text.Trim() },
+                { "files", dlg.FileNames },
+                { "autoExtract", true },
+            }, res => { ApplyState(res["state"] as Dictionary<string, object>); SetStatus("形象已导入"); });
+        };
+        Part<Button>("setArtBtn").Click += (s, e) => {
+            string rel = SelectedImageRel();
+            if (rel == null) { Info("请先在列表选择一张图片"); return; }
+            RunAction("更新角色形象...", new Dictionary<string, object> {
+                { "action", "set_portrait" }, { "product", currentProduct }, { "role", currentRole }, { "file", rel },
+            }, data => { ApplyState(data); SetStatus("已更新当前形象"); });
+        };
+        Part<Button>("extractArtBtn").Click += (s, e) => {
+            string rel = SelectedImageRel();
+            if (rel == null) { Info("请先在列表选择一张图片"); return; }
+            RunAction("正在智能提取角色形象...", new Dictionary<string, object> {
+                { "action", "extract_character" }, { "product", currentProduct }, { "role", currentRole }, { "file", rel },
+            }, res => { ApplyState(res["state"] as Dictionary<string, object>); SetStatus("角色形象提取完成"); });
+        };
+        Part<Button>("viewArtBtn").Click += (s, e) => {
+            int idx = Part<ListBox>("imageList").SelectedIndex;
+            if (idx < 0 || idx >= imageItems.Count) { Info("请先选择一张图片"); return; }
+            Process.Start(new ProcessStartInfo(Str(imageItems[idx], "path")) { UseShellExecute = true });
+        };
+        Part<Button>("searchImgBtn").Click += (s, e) => {
+            if (IsUserEdition && !IsOnlineEnabled()) { OpenVipDialog(); return; }
+            int cnt;
+            if (!int.TryParse(Part<TextBox>("imgCountBox").Text.Trim(), out cnt)) cnt = 10;
+            cnt = Math.Max(1, Math.Min(99, cnt));
+            RunAction("正在按描述搜索图片...", new Dictionary<string, object> {
+                { "action", "search_images" },
+                { "product", currentProduct },
+                { "role", currentRole },
+                { "name", Part<TextBox>("charNameBox").Text.Trim() },
+                { "requirement", Part<TextBox>("imgReqBox").Text.Trim() },
+                { "count", cnt },
+            }, res => {
+                ApplyState(res["state"] as Dictionary<string, object>);
+                var r = res["result"] as Dictionary<string, object>;
+                SetStatus("搜图完成，已保存 " + (r != null && r.ContainsKey("saved") ? r["saved"] : 0) + " 张");
+            });
+        };
+
+        // 语音页
+        Part<Button>("pickAudioBtn").Click += (s, e) => {
+            var dlg = new OpenFileDialog { Filter = "音频文件|*.wav;*.mp3;*.ogg;*.flac;*.m4a" };
+            if (dlg.ShowDialog(win) == true) Part<TextBox>("refAudioBox").Text = dlg.FileName;
+        };
+        Part<Button>("searchAudioBtn").Click += (s, e) => {
+            if (IsUserEdition && !IsOnlineEnabled()) { OpenVipDialog(); return; }
+            RunAction("正在搜索音源...", new Dictionary<string, object> {
+                { "action", "search_audio" },
+                { "product", currentProduct },
+                { "role", currentRole },
+                { "name", Part<TextBox>("charNameBox").Text.Trim() },
+                { "requirement", Part<TextBox>("audioReqBox").Text.Trim() },
+            }, res => {
+                var r = res["result"] as Dictionary<string, object>;
+                Info(r != null ? Str(r, "advice") : "检索完成");
+            });
+        };
+        Part<Button>("translateBtn").Click += (s, e) => {
+            string sub = Part<TextBox>("subtitleBox").Text.Trim();
+            if (string.IsNullOrEmpty(sub)) { Info("请先填写中文字幕"); return; }
+            RunAction("正在生成日语台词...", new Dictionary<string, object> {
+                { "action", "translate_line" }, { "product", currentProduct }, { "subtitle", sub },
+            }, res => { Part<TextBox>("japaneseBox").Text = Str(res, "japanese"); SetStatus("日语台词已生成"); });
+        };
+        Part<Button>("importVoiceBtn").Click += (s, e) => {
+            RunAction("正在导入音频...", new Dictionary<string, object> {
+                { "action", "upload_voice" },
+                { "product", currentProduct },
+                { "role", currentRole },
+                { "audio", Part<TextBox>("refAudioBox").Text.Trim() },
+                { "subtitle", Part<TextBox>("subtitleBox").Text.Trim() },
+                { "japanese", Part<TextBox>("japaneseBox").Text.Trim() },
+                { "scene", SelectedSceneId() },
+                { "emotion", Convert.ToString(Part<ComboBox>("emotionBox").SelectedItem) },
+                { "toneNote", Part<TextBox>("toneNoteBox").Text.Trim() },
+            }, data => { ApplyState(data); SetStatus("台词音频已导入"); });
+        };
+        Part<Button>("synthVoiceBtn").Click += (s, e) => {
+            RunAction("正在合成台词语音...", new Dictionary<string, object> {
+                { "action", "synth_voice" },
+                { "product", currentProduct },
+                { "role", currentRole },
+                { "audio", Part<TextBox>("refAudioBox").Text.Trim() },
+                { "subtitle", Part<TextBox>("subtitleBox").Text.Trim() },
+                { "japanese", Part<TextBox>("japaneseBox").Text.Trim() },
+                { "scene", SelectedSceneId() },
+                { "emotion", Convert.ToString(Part<ComboBox>("emotionBox").SelectedItem) },
+                { "toneNote", Part<TextBox>("toneNoteBox").Text.Trim() },
+            }, data => { ApplyState(data); SetStatus("语音合成完成"); });
+        };
+        Part<ComboBox>("voiceDropBox").SelectionChanged += (s, e) => {
+            if (syncingUi) return;
+            OnSelectVoiceLine();
+        };
+        Part<Button>("playVoiceBtn").Click += (s, e) => {
+            int idx = Part<ComboBox>("voiceDropBox").SelectedIndex;
+            if (idx < 0 || idx >= lineItems.Count) { Info("请先选择一条台词"); return; }
+            string wav = Str(lineItems[idx], "audioPath");
+            if (!File.Exists(wav)) { Info("未找到音频文件"); return; }
+            if (soundPlayer != null) { soundPlayer.Stop(); soundPlayer.Dispose(); }
+            soundPlayer = new SoundPlayer(wav);
+            soundPlayer.Play();
+        };
+        Part<Button>("saveRateBtn").Click += (s, e) => {
+            int idx = Part<ComboBox>("voiceDropBox").SelectedIndex;
+            if (idx < 0 || idx >= lineItems.Count) { Info("请先选择一条台词"); return; }
+            int score = 5 - Part<ComboBox>("ratingBox").SelectedIndex;
+            RunAction("保存评价中...", new Dictionary<string, object> {
+                { "action", "rate_voice" },
+                { "product", currentProduct },
+                { "role", currentRole },
+                { "lineId", Str(lineItems[idx], "id") },
+                { "rating", score },
+                { "reviewNote", Part<TextBox>("reviewNoteBox").Text.Trim() },
+                { "toneNote", Part<TextBox>("toneNoteBox").Text.Trim() },
+                { "emotion", Convert.ToString(Part<ComboBox>("emotionBox").SelectedItem) },
+            }, data => { ApplyState(data); SetStatus("已保存评价与情感设置"); });
+        };
+
+        // 动作页
+        Part<Button>("genMotionBtn").Click += (s, e) => {
+            string desc = Part<TextBox>("motionDescBox").Text.Trim();
+            if (string.IsNullOrEmpty(desc)) { Info("请输入动作文字描述"); return; }
+            RunAction("正在生成流畅动作...", new Dictionary<string, object> {
+                { "action", "design_motion" },
+                { "product", currentProduct },
+                { "role", currentRole },
+                { "description", desc },
+                { "seconds", Part<TextBox>("motionSecBox").Text.Trim() },
+                { "loop", Part<CheckBox>("motionLoopChk").IsChecked == true },
+            }, res => {
+                ApplyState(res["state"] as Dictionary<string, object>);
+                Part<TextBox>("motionDescBox").Text = "";
+                SetStatus("动作已生成");
+            });
+        };
+        Part<Button>("previewMotionBtn").Click += (s, e) => {
+            int idx = Part<ComboBox>("motionListBox").SelectedIndex;
+            if (idx < 0 || idx >= motionItems.Count) { Info("请先选择一个动作"); return; }
+            RunAction("正在打开动作预览...", new Dictionary<string, object> {
+                { "action", "preview_motion" },
+                { "product", currentProduct },
+                { "role", currentRole },
+                { "motionId", Str(motionItems[idx], "id") },
+            }, res => SetStatus("预览完成"));
+        };
+        Part<Button>("delMotionBtn").Click += (s, e) => {
+            int idx = Part<ComboBox>("motionListBox").SelectedIndex;
+            if (idx < 0 || idx >= motionItems.Count) { Info("请先选择一个自定义动作"); return; }
+            RunAction("正在删除动作...", new Dictionary<string, object> {
+                { "action", "delete_motion" },
+                { "product", currentProduct },
+                { "role", currentRole },
+                { "motionId", Str(motionItems[idx], "id") },
+            }, data => { ApplyState(data); SetStatus("已删除自定义动作"); });
+        };
+
+        win.Closed += (s, e) => {
+            if (soundPlayer != null) { soundPlayer.Stop(); soundPlayer.Dispose(); }
+        };
+    }
+
+    void OnNewProduct() {
+        var dlg = new Window {
+            Title = "新建作品", Width = 380, Height = 190, WindowStyle = WindowStyle.None,
+            AllowsTransparency = true, Background = Brushes.Transparent,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = win,
+            FontFamily = new FontFamily("Microsoft YaHei UI"), FontSize = 14, Foreground = new SolidColorBrush(Color.FromRgb(57, 45, 75))
+        };
+        var input = new TextBox { Margin = new Thickness(0, 10, 0, 16) };
+        var ok = new Button { Content = "创建", Style = (Style)win.FindResource("PrimaryBtn"), Margin = new Thickness(8, 0, 0, 0) };
+        var cancel = new Button { Content = "取消" };
+        ok.Click += (s, e) => { dlg.DialogResult = true; dlg.Close(); };
+        cancel.Click += (s, e) => { dlg.DialogResult = false; dlg.Close(); };
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        btns.Children.Add(cancel); btns.Children.Add(ok);
+        var sp = new StackPanel { Margin = new Thickness(20) };
+        sp.Children.Add(new TextBlock { Text = "输入新桌宠作品名称", FontWeight = FontWeights.SemiBold, FontSize = 16 });
+        sp.Children.Add(input); sp.Children.Add(btns);
+        dlg.Content = new Border {
+            Margin = new Thickness(10), CornerRadius = new CornerRadius(18), Background = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.FromRgb(229, 214, 229)), BorderThickness = new Thickness(1), Child = sp,
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 16, ShadowDepth = 2, Opacity = 0.25 }
+        };
+        if (dlg.ShowDialog() != true) return;
+        string name = input.Text.Trim();
+        if (string.IsNullOrEmpty(name)) return;
+        RunAction("正在创建作品...", new Dictionary<string, object> { { "action", "create_product" }, { "name", name } }, data => {
+            currentProduct = Str(data, "product");
+            currentRole = Str(data, "role");
+            ApplyState(data);
+            SetStatus("已创建作品：" + currentProduct);
+        });
+    }
+
+    void OnLaunchPet() {
+        if (state == null || !(state.ContainsKey("published") && Convert.ToBoolean(state["published"]))) {
+            Info("当前作品尚未发布，请先在「角色」页点击「生成并发布桌宠」。");
+            return;
+        }
+        string exe = Str(state, "exePath");
+        if (!File.Exists(exe)) { Info("未找到桌宠程序：" + exe); return; }
+        Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true });
+        SetStatus("已启动：" + currentProduct);
+    }
+
+    void OpenVipDialog() {
+        var cfg = state != null ? state["onlineConfig"] as Dictionary<string, object> : null;
+        var dlg = new Window {
+            Title = IsUserEdition ? "VIP 版" : "云端模型配置",
+            Width = IsUserEdition ? 560 : 480,
+            SizeToContent = SizeToContent.Height,
+            WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = win,
+            FontFamily = new FontFamily("Microsoft YaHei UI"), FontSize = 14, Foreground = new SolidColorBrush(Color.FromRgb(57, 45, 75))
+        };
+
+        var rootPanel = new StackPanel { Margin = new Thickness(22) };
+        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
+        var xBtn = new Button { Content = "×", Padding = new Thickness(0), Width = 30, Height = 30, FontSize = 18 };
+        DockPanel.SetDock(xBtn, Dock.Right);
+        xBtn.Click += (s, e) => dlg.Close();
+        head.Children.Add(xBtn);
+        head.Children.Add(new TextBlock { Text = IsUserEdition ? "免费版与 VIP 版" : "云端模型接口", FontSize = 20, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
+        rootPanel.Children.Add(head);
+
+        if (IsUserEdition) {
+            var compare = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Margin = new Thickness(0, 0, 0, 14) };
+            compare.Children.Add(BuildTierCard("免费版（默认）", "#FFFFFF", "#E6D7E5", "#1E7B53",
+                new[] { "免注册离线使用", "支持搜索角色名与原设", "自行上传本地形象与音频", "默认基础动作 + 10 个特殊动作" }, new Thickness(0, 0, 6, 0)));
+            compare.Children.Add(BuildTierCard("VIP 版", "#FFF8EC", "#E89B25", "#B06808",
+                new[] { "包含免费版全部功能", "按描述智能搜图（最多 99 张）", "按描述自动搜索音源", "云端大模型定制人设与流畅动作" }, new Thickness(6, 0, 0, 0)));
+            rootPanel.Children.Add(compare);
+        }
+
+        var enabledChk = new CheckBox { Content = "启用云端大模型接口", IsChecked = cfg != null && Convert.ToBoolean(cfg["enabled"]), Margin = new Thickness(0, 0, 0, 12) };
+        var urlBox = new TextBox { Text = Str(cfg, "endpoint"), Margin = new Thickness(0, 4, 0, 10) };
+        var modelBox = new TextBox { Text = Str(cfg, "model"), Margin = new Thickness(0, 4, 0, 10) };
+        var keyBox = new TextBox { Text = Str(cfg, "api_key"), Margin = new Thickness(0, 4, 0, 14) };
+
+        rootPanel.Children.Add(enabledChk);
+        rootPanel.Children.Add(new TextBlock { Text = "HTTPS 接口地址", FontSize = 12, Foreground = new SolidColorBrush(Color.FromRgb(122, 101, 130)) });
+        rootPanel.Children.Add(urlBox);
+        rootPanel.Children.Add(new TextBlock { Text = "模型名称", FontSize = 12, Foreground = new SolidColorBrush(Color.FromRgb(122, 101, 130)) });
+        rootPanel.Children.Add(modelBox);
+        rootPanel.Children.Add(new TextBlock { Text = "API Key", FontSize = 12, Foreground = new SolidColorBrush(Color.FromRgb(122, 101, 130)) });
+        rootPanel.Children.Add(keyBox);
+
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        var testBtn = new Button { Content = "测试连接", Margin = new Thickness(0, 0, 8, 0) };
+        var saveBtn = new Button { Content = "保存", Style = (Style)win.FindResource("VipBtn") };
+        testBtn.Click += (s, e) => RunAction("测试连接中...", new Dictionary<string, object> { { "action", "test_online" } }, r => Info("接口连接正常"));
+        saveBtn.Click += (s, e) => RunAction("保存配置...", new Dictionary<string, object> {
+            { "action", "save_online" },
+            { "product", currentProduct },
+            { "role", currentRole },
+            { "enabled", enabledChk.IsChecked == true },
+            { "endpoint", urlBox.Text.Trim() },
+            { "model", modelBox.Text.Trim() },
+            { "api_key", keyBox.Text.Trim() },
+        }, data => { ApplyState(data); dlg.Close(); SetStatus("云端模型配置已更新"); });
+        btns.Children.Add(testBtn); btns.Children.Add(saveBtn);
+        rootPanel.Children.Add(btns);
+
+        dlg.Content = new Border {
+            Margin = new Thickness(12), CornerRadius = new CornerRadius(20), Background = new SolidColorBrush(Color.FromRgb(252, 250, 254)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(229, 214, 229)), BorderThickness = new Thickness(1), Child = rootPanel,
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 18, ShadowDepth = 3, Opacity = 0.28 }
+        };
+        dlg.ShowDialog();
+    }
+
+    static Border BuildTierCard(string title, string bgHex, string bdHex, string titleHex, string[] items, Thickness margin) {
+        var sp = new StackPanel();
+        sp.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.Bold, FontSize = 14, Foreground = (Brush)new BrushConverter().ConvertFromString(titleHex), Margin = new Thickness(0, 0, 0, 6) });
+        foreach (string it in items)
+            sp.Children.Add(new TextBlock { Text = "· " + it, FontSize = 12, Foreground = new SolidColorBrush(Color.FromRgb(85, 65, 95)), Margin = new Thickness(0, 2, 0, 2) });
+        return new Border {
+            Margin = margin, Padding = new Thickness(12, 10, 12, 10), CornerRadius = new CornerRadius(12),
+            Background = (Brush)new BrushConverter().ConvertFromString(bgHex),
+            BorderBrush = (Brush)new BrushConverter().ConvertFromString(bdHex),
+            BorderThickness = new Thickness(1), Child = sp
+        };
+    }
+
+    void ApplyState(Dictionary<string, object> data) {
+        if (data == null) return;
+        state = data;
+        syncingUi = true;
+        try {
+            currentProduct = Str(data, "product");
+            currentRole = Str(data, "role");
+            win.Title = "星光工房 · " + currentProduct;
+
+            // 作品列表
+            var pBox = Part<ComboBox>("productBox");
+            pBox.Items.Clear();
+            foreach (var p in ListObj(data, "products")) pBox.Items.Add(Convert.ToString(p));
+            pBox.SelectedItem = currentProduct;
+
+            // 魔伊多角色切换
+            roleItems.Clear();
+            var tBox = Part<ComboBox>("teamRoleBox");
+            tBox.Items.Clear();
+            foreach (Dictionary<string, object> r in ListObj(data, "roles")) {
+                roleItems.Add(r);
+                tBox.Items.Add(Str(r, "label"));
+            }
+            bool showTeam = roleItems.Count > 1;
+            tBox.Visibility = showTeam ? Visibility.Visible : Visibility.Collapsed;
+            int rIdx = roleItems.FindIndex(r => Str(r, "id") == currentRole);
+            if (rIdx >= 0) tBox.SelectedIndex = rIdx;
+
+            // 版本标签
+            if (IsUserEdition) {
+                bool vip = IsOnlineEnabled();
+                Part<TextBlock>("editionText").Text = vip ? "VIP 版" : "免费版";
+                Part<Border>("editionPill").Background = (Brush)new BrushConverter().ConvertFromString(vip ? "#FFF3DF" : "#DDF4E9");
+                Part<TextBlock>("editionText").Foreground = (Brush)new BrushConverter().ConvertFromString(vip ? "#B06808" : "#1E7B53");
+            }
+
+            // 角色页
+            Part<TextBox>("charNameBox").Text = Str(data, "name");
+            Part<TextBox>("charPersonaBox").Text = Str(data, "persona");
+            string artPath = Str(data, "portraitPath");
+            ShowImage(Part<Image>("rolePreview"), Part<TextBlock>("roleEmptyArt"), artPath);
+            ShowImage(Part<Image>("artPreview"), Part<TextBlock>("artEmptyText"), artPath);
+            SetAvatar(artPath);
+
+            // 概览统计
+            Part<TextBlock>("statProduct").Text = currentProduct;
+            Part<TextBlock>("statArt").Text = string.IsNullOrEmpty(artPath) ? "未设置" : "已就绪";
+            var linesArr = ListObj(data, "lines");
+            Part<TextBlock>("statLines").Text = linesArr.Count + " 条";
+            int cmCount = Convert.ToInt32(data["customMotionCount"]);
+            int cmLimit = Convert.ToInt32(data["customMotionLimit"]);
+            Part<TextBlock>("statMotions").Text = IsUserEdition ? (cmCount + " / " + cmLimit) : (cmCount + " 个");
+
+            // 形象列表
+            imageItems.Clear();
+            var iList = Part<ListBox>("imageList");
+            iList.Items.Clear();
+            foreach (Dictionary<string, object> im in ListObj(data, "images")) {
+                imageItems.Add(im);
+                iList.Items.Add(Str(im, "name"));
+            }
+
+            // 语音情感选项与参考音频
+            var eBox = Part<ComboBox>("emotionBox");
+            if (eBox.Items.Count == 0) {
+                foreach (var em in ListObj(data, "emotions")) eBox.Items.Add(Convert.ToString(em));
+                eBox.SelectedIndex = 0;
+            }
+            if (string.IsNullOrWhiteSpace(Part<TextBox>("refAudioBox").Text))
+                Part<TextBox>("refAudioBox").Text = Str(data, "refAudio");
+
+            lineItems.Clear();
+            var vBox = Part<ComboBox>("voiceDropBox");
+            int prevVoice = vBox.SelectedIndex;
+            vBox.Items.Clear();
+            foreach (Dictionary<string, object> ln in linesArr) {
+                lineItems.Add(ln);
+                int r = Convert.ToInt32(ln["rating"]);
+                string rTag = r > 0 ? (r + "分") : "未评";
+                vBox.Items.Add("[" + rTag + "] [" + Str(ln, "emotion") + "] " + Str(ln, "text"));
+            }
+            if (lineItems.Count > 0) {
+                vBox.SelectedIndex = prevVoice >= 0 && prevVoice < lineItems.Count ? prevVoice : 0;
+                OnSelectVoiceLine();
+            }
+
+            // 动作页
+            var wrap = Part<WrapPanel>("basicMotionWrap");
+            wrap.Children.Clear();
+            foreach (var bm in ListObj(data, "basicMotions")) {
+                wrap.Children.Add(new Border {
+                    CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(Color.FromRgb(244, 236, 244)),
+                    Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 8, 6),
+                    Child = new TextBlock { Text = Convert.ToString(bm), FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(114, 69, 110)) }
+                });
+            }
+            motionItems.Clear();
+            var mBox = Part<ComboBox>("motionListBox");
+            mBox.Items.Clear();
+            foreach (Dictionary<string, object> m in ListObj(data, "motions")) {
+                motionItems.Add(m);
+                string prefix = Convert.ToBoolean(m["is_custom"]) ? "[特殊] " : "[默认] ";
+                mBox.Items.Add(prefix + Str(m, "label") + " (" + m["seconds"] + "秒)");
+            }
+            if (motionItems.Count > 0) mBox.SelectedIndex = motionItems.Count - 1;
+            if (IsUserEdition) Part<TextBlock>("motionQuotaText").Text = "特殊动作：" + cmCount + " / " + cmLimit;
+        } finally {
+            syncingUi = false;
+        }
+    }
+
+    void OnSelectVoiceLine() {
+        int idx = Part<ComboBox>("voiceDropBox").SelectedIndex;
+        if (idx < 0 || idx >= lineItems.Count) return;
+        var ln = lineItems[idx];
+        Part<TextBox>("subtitleBox").Text = Str(ln, "text");
+        Part<TextBox>("japaneseBox").Text = Str(ln, "japanese");
+        Part<TextBox>("toneNoteBox").Text = Str(ln, "toneNote");
+        Part<TextBox>("reviewNoteBox").Text = Str(ln, "reviewNote");
+        string sc = Str(ln, "scene");
+        for (int i = 0; i < ScenePairs.GetLength(0); i++) {
+            if (ScenePairs[i, 0] == sc) { Part<ComboBox>("sceneBox").SelectedIndex = i; break; }
+        }
+        Part<ComboBox>("emotionBox").SelectedItem = Str(ln, "emotion");
+        int rating = Convert.ToInt32(ln["rating"]);
+        Part<ComboBox>("ratingBox").SelectedIndex = rating >= 1 && rating <= 5 ? (5 - rating) : 0;
+    }
+
+    string SelectedImageRel() {
+        int idx = Part<ListBox>("imageList").SelectedIndex;
+        return idx >= 0 && idx < imageItems.Count ? Str(imageItems[idx], "file") : null;
+    }
+
+    string SelectedSceneId() {
+        int idx = Part<ComboBox>("sceneBox").SelectedIndex;
+        return idx >= 0 && idx < ScenePairs.GetLength(0) ? ScenePairs[idx, 0] : "custom";
+    }
+
+    bool IsOnlineEnabled() {
+        var st = state != null ? state["onlineStatus"] as Dictionary<string, object> : null;
+        return st != null && Convert.ToBoolean(st["enabled"]) && Convert.ToBoolean(st["configured"]) && Convert.ToBoolean(st["key_present"]);
+    }
+
+    void SetAvatar(string path) {
+        var brush = Part<ImageBrush>("sideAvatar");
+        if (string.IsNullOrEmpty(path) || !File.Exists(path)) { brush.ImageSource = null; return; }
+        brush.ImageSource = LoadBitmap(path);
+    }
+
+    static void ShowImage(Image img, TextBlock emptyLabel, string path) {
+        if (string.IsNullOrEmpty(path) || !File.Exists(path)) {
+            img.Source = null;
+            emptyLabel.Visibility = Visibility.Visible;
+            return;
+        }
+        img.Source = LoadBitmap(path);
+        emptyLabel.Visibility = Visibility.Collapsed;
+    }
+
+    static BitmapImage LoadBitmap(string path) {
+        var bmp = new BitmapImage();
+        bmp.BeginInit();
+        bmp.CacheOption = BitmapCacheOption.OnLoad;
+        bmp.DecodePixelHeight = 360;
+        bmp.UriSource = new Uri(path, UriKind.Absolute);
+        bmp.EndInit();
+        bmp.Freeze();
+        return bmp;
+    }
+
+    void SetStatus(string text) { Part<TextBlock>("statusText").Text = text ?? ""; }
+    void Info(string msg) { MessageBox.Show(win, msg, "星光工房", MessageBoxButton.OK, MessageBoxImage.Information); }
+
+    async void RunAction(string tip, Dictionary<string, object> payload, Action<Dictionary<string, object>> onDone) {
+        if (busy) return;
+        busy = true;
+        SetStatus(tip);
+        Part<ProgressBar>("busyBar").Visibility = Visibility.Visible;
+        try {
+            string reply = await Task.Run(() => CallBridge(payload));
+            var parsed = json.Deserialize<Dictionary<string, object>>(reply);
+            if (!Convert.ToBoolean(parsed["ok"])) {
+                string err = Str(parsed, "error");
+                SetStatus("操作失败：" + err);
+                MessageBox.Show(win, err, "星光工房", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            if (onDone != null) onDone(parsed["data"] as Dictionary<string, object>);
+        } catch (Exception ex) {
+            SetStatus("执行异常：" + ex.Message);
+            MessageBox.Show(win, ex.Message, "星光工房", MessageBoxButton.OK, MessageBoxImage.Error);
+        } finally {
+            busy = false;
+            Part<ProgressBar>("busyBar").Visibility = Visibility.Collapsed;
+        }
+    }
+
+    string CallBridge(Dictionary<string, object> payload) {
+        var psi = new ProcessStartInfo(pythonExe, "\"" + bridgeScript + "\"") {
+            WorkingDirectory = projectRoot,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
+        psi.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
+        psi.EnvironmentVariables["PET_PRODUCT"] = currentProduct;
+        if (!IsUserEdition) psi.EnvironmentVariables["PET_DEV_MODE"] = "1";
+
+        using (var proc = Process.Start(psi)) {
+            byte[] bytes = Encoding.UTF8.GetBytes(json.Serialize(payload));
+            proc.StandardInput.BaseStream.Write(bytes, 0, bytes.Length);
+            proc.StandardInput.Close();
+            string stdout = proc.StandardOutput.ReadToEnd().Trim();
+            string stderr = proc.StandardError.ReadToEnd().Trim();
+            proc.WaitForExit();
+            if (string.IsNullOrEmpty(stdout))
+                throw new InvalidOperationException(string.IsNullOrEmpty(stderr) ? "后台服务无响应" : stderr);
+            return stdout;
+        }
+    }
+
+    static string Str(Dictionary<string, object> dict, string key) {
+        object v;
+        return dict != null && dict.TryGetValue(key, out v) && v != null ? Convert.ToString(v) : "";
+    }
+
+    static ArrayList ListObj(Dictionary<string, object> dict, string key) {
+        object v;
+        return dict != null && dict.TryGetValue(key, out v) && v is ArrayList ? (ArrayList)v : new ArrayList();
+    }
+
+    int Run(Application app, string[] args) {
+        win.Loaded += (s, e) => {
+            RunAction("正在加载工作台...", new Dictionary<string, object> { { "action", "state" }, { "product", currentProduct } }, data => {
+                ApplyState(data);
+                SetStatus("已就绪");
+                if (Array.IndexOf(args, "--smoke-test") >= 0) {
+                    win.UpdateLayout();
+                    win.Close();
+                } else {
+                    int shotIdx = Array.IndexOf(args, "--screenshot");
+                    if (shotIdx >= 0 && shotIdx + 1 < args.Length) {
+                        win.UpdateLayout();
+                        var bmp = new RenderTargetBitmap((int)win.ActualWidth * 2, (int)win.ActualHeight * 2, 192, 192, PixelFormats.Pbgra32);
+                        bmp.Render(win);
+                        var enc = new PngBitmapEncoder();
+                        enc.Frames.Add(BitmapFrame.Create(bmp));
+                        using (var fs = File.Create(args[shotIdx + 1])) enc.Save(fs);
+                        win.Close();
+                    }
+                }
+            });
+        };
+        return app.Run(win);
+    }
+
+    [STAThread]
+    static int Main(string[] args) {
+        var app = new Application();
+        string initial = Environment.GetEnvironmentVariable("PET_PRODUCT") ?? "魔伊";
+        return new StudioApp(initial).Run(app, args);
+    }
+}

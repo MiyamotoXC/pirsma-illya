@@ -353,7 +353,7 @@ def save_motion(motion, product=""):
             replaced = True
             break
     if not replaced:
-        if mid.startswith("custom_"):
+        if mid.startswith("custom_") and not lib.is_dev_mode():
             custom_count = sum(1 for m in items if str(m.get("id", "")).startswith("custom_"))
             if custom_count >= MAX_SPECIAL_MOTIONS:
                 raise ValueError(

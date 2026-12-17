@@ -1,0 +1,368 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="星光工房" Width="980" Height="680" WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent"
+ WindowStartupLocation="CenterScreen" UseLayoutRounding="True" FontFamily="Microsoft YaHei UI" FontSize="14" Foreground="#392D4B" Language="zh-CN">
+ <Window.Resources>
+  <LinearGradientBrush x:Key="rose" StartPoint="0,0" EndPoint="1,0.4">
+   <GradientStop Color="#C83A77" Offset="0"/><GradientStop Color="#9752B2" Offset="1"/>
+  </LinearGradientBrush>
+  <LinearGradientBrush x:Key="gold" StartPoint="0,0" EndPoint="1,0.4">
+   <GradientStop Color="#EB9B23" Offset="0"/><GradientStop Color="#D67614" Offset="1"/>
+  </LinearGradientBrush>
+  <Style TargetType="Button">
+   <Setter Property="Padding" Value="14,8"/><Setter Property="Foreground" Value="#72456E"/><Setter Property="Background" Value="#F5ECF5"/>
+   <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border x:Name="surface" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" CornerRadius="10">
+     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="surface" Property="Opacity" Value="0.80"/></Trigger>
+     <Trigger Property="IsPressed" Value="True"><Setter TargetName="surface" Property="Opacity" Value="0.60"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="surface" Property="Opacity" Value="0.45"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="PrimaryBtn" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Background" Value="{StaticResource rose}"/><Setter Property="Foreground" Value="White"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style x:Key="VipBtn" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Background" Value="{StaticResource gold}"/><Setter Property="Foreground" Value="White"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style TargetType="TextBox">
+   <Setter Property="Background" Value="White"/><Setter Property="Foreground" Value="#392D4B"/>
+   <Setter Property="BorderBrush" Value="#E6D7E5"/><Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="Padding" Value="10,7"/><Setter Property="VerticalContentAlignment" Value="Center"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
+    <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="{TemplateBinding Padding}">
+     <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="bd" Property="BorderBrush" Value="#C83A77"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="ComboBox">
+   <Setter Property="Height" Value="36"/><Setter Property="Foreground" Value="#4A355A"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
+    <Grid>
+     <ToggleButton IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" Focusable="False" ClickMode="Press" Cursor="Hand">
+      <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
+       <Border Background="White" BorderBrush="#E6D7E5" BorderThickness="1" CornerRadius="10">
+        <Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" Data="M0,0 L4,4 L8,0" Stroke="#7E577D" StrokeThickness="1.6"/>
+       </Border>
+      </ControlTemplate></ToggleButton.Template>
+     </ToggleButton>
+     <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" IsHitTestVisible="False" VerticalAlignment="Center" Margin="11,0,26,0"/>
+     <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" IsOpen="{TemplateBinding IsDropDownOpen}" Focusable="False">
+      <Border Background="White" BorderBrush="#E6D7E5" CornerRadius="10" BorderThickness="1" MinWidth="{TemplateBinding ActualWidth}" MaxHeight="260" Padding="4" Margin="0,3,0,0">
+       <ScrollViewer VerticalScrollBarVisibility="Auto"><ItemsPresenter/></ScrollViewer>
+      </Border>
+     </Popup>
+    </Grid>
+   </ControlTemplate></Setter.Value></Setter>
+   <Setter Property="ItemContainerStyle"><Setter.Value><Style TargetType="ComboBoxItem">
+    <Setter Property="Padding" Value="10,7"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   </Style></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="CheckBox">
+   <Setter Property="Cursor" Value="Hand"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+     <Border Width="40" Height="22" x:Name="track" CornerRadius="11" Background="#CEC7D6">
+      <Ellipse Width="16" Height="16" Fill="White" Margin="3" HorizontalAlignment="Left" x:Name="dot"/>
+     </Border>
+     <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center"/>
+    </StackPanel>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsChecked" Value="True"><Setter TargetName="track" Property="Background" Value="#C83A77"/><Setter TargetName="dot" Property="HorizontalAlignment" Value="Right"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="NavItem" TargetType="ListBoxItem">
+   <Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="0,3"/><Setter Property="Foreground" Value="#624B6B"/>
+   <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+    <Border x:Name="navbg" Background="Transparent" CornerRadius="12" Padding="14,11">
+     <StackPanel Orientation="Horizontal">
+      <TextBlock Text="{TemplateBinding Tag}" FontFamily="Segoe MDL2 Assets" FontSize="16" Width="28" VerticalAlignment="Center"/>
+      <ContentPresenter VerticalAlignment="Center"/>
+     </StackPanel>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="navbg" Property="Background" Value="#A8FFFFFF"/></Trigger>
+     <Trigger Property="IsSelected" Value="True"><Setter TargetName="navbg" Property="Background" Value="#FFFFFF"/><Setter Property="Foreground" Value="#B62E6C"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Card" TargetType="Border">
+   <Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="#EBE3F0"/>
+   <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="15"/>
+   <Setter Property="Padding" Value="18,16"/><Setter Property="Margin" Value="0,0,0,14"/>
+  </Style>
+ </Window.Resources>
+
+ <Border Margin="13" CornerRadius="22" Background="#FCFAFE" BorderBrush="#E5D6E5" BorderThickness="1">
+  <Border.Effect><DropShadowEffect Color="#473051" BlurRadius="20" ShadowDepth="3" Opacity=".28"/></Border.Effect>
+  <Grid>
+   <Grid.ColumnDefinitions><ColumnDefinition Width="226"/><ColumnDefinition/></Grid.ColumnDefinitions>
+
+   <!-- 左侧星光渐变导航栏 -->
+   <Border CornerRadius="21,0,0,21">
+    <Border.Background>
+     <LinearGradientBrush StartPoint="0,0" EndPoint=".5,1">
+      <GradientStop Color="#FFE5EF" Offset="0"/><GradientStop Color="#F6ECFA" Offset=".54"/><GradientStop Color="#E9E5FF" Offset="1"/>
+     </LinearGradientBrush>
+    </Border.Background>
+    <Grid Margin="16,0">
+     <Grid.RowDefinitions><RowDefinition Height="96"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+
+     <!-- 品牌与当前头像 -->
+     <DockPanel x:Name="brandArea" Background="Transparent" Margin="2,0">
+      <Ellipse Width="48" Height="48" Stroke="White" StrokeThickness="2.5">
+       <Ellipse.Fill><ImageBrush x:Name="sideAvatar" Stretch="UniformToFill"/></Ellipse.Fill>
+      </Ellipse>
+      <StackPanel VerticalAlignment="Center" Margin="11,0,0,0">
+       <TextBlock Text="星光工房" FontWeight="Bold" FontSize="17" Foreground="#4E2B4A"/>
+       <Border x:Name="editionPill" CornerRadius="8" Background="#DDF4E9" Padding="7,2" Margin="0,4,0,0" HorizontalAlignment="Left">
+        <TextBlock x:Name="editionText" Text="开发版" FontSize="11" FontWeight="SemiBold" Foreground="#1E7B53"/>
+       </Border>
+      </StackPanel>
+     </DockPanel>
+
+     <!-- 本机作品目录切换 -->
+     <StackPanel Grid.Row="1" Margin="0,2,0,14">
+      <TextBlock Text="本机作品" FontSize="12" Foreground="#836480" Margin="4,0,0,5"/>
+      <ComboBox x:Name="productBox"/>
+      <UniformGrid Rows="1" Margin="0,7,0,0">
+       <Button x:Name="newProductBtn" Content="新建作品" Padding="0,6" Margin="0,0,4,0" Background="#CCFFFFFF" FontSize="12"/>
+       <Button x:Name="openDirBtn" Content="打开目录" Padding="0,6" Margin="4,0,0,0" Background="#CCFFFFFF" FontSize="12"/>
+      </UniformGrid>
+     </StackPanel>
+
+     <!-- 四大主导航 -->
+     <ListBox Grid.Row="2" x:Name="navList" SelectedIndex="0" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource NavItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+      <ListBoxItem Tag="&#xE77B;" Content="角色"/>
+      <ListBoxItem Tag="&#xEB9F;" Content="形象"/>
+      <ListBoxItem Tag="&#xE720;" Content="语音"/>
+      <ListBoxItem Tag="&#xE945;" Content="动作"/>
+     </ListBox>
+
+     <!-- 底部核心入口 -->
+     <StackPanel Grid.Row="3" Margin="0,0,0,20">
+      <Button x:Name="launchBtn" Style="{StaticResource PrimaryBtn}" Padding="0,11" Content="启动桌宠"/>
+      <Button x:Name="vipBtn" Style="{StaticResource VipBtn}" Padding="0,9" Margin="0,8,0,0" Content="模型配置"/>
+     </StackPanel>
+    </Grid>
+   </Border>
+
+   <!-- 右侧主内容区 -->
+   <Grid Grid.Column="1">
+    <Grid.RowDefinitions><RowDefinition Height="74"/><RowDefinition/><RowDefinition Height="36"/></Grid.RowDefinitions>
+
+    <!-- 顶栏（可拖动） -->
+    <DockPanel x:Name="titleBar" Background="Transparent" Margin="26,0,20,0">
+     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+      <ComboBox x:Name="teamRoleBox" Width="106" Margin="0,0,12,0" Visibility="Collapsed"/>
+      <Button x:Name="minBtn" Content="&#xE921;" FontFamily="Segoe MDL2 Assets" Padding="0" Width="32" Height="32" FontSize="11" Background="#EFEAF3" Foreground="#665372" Margin="0,0,6,0" ToolTip="最小化"/>
+      <Button x:Name="closeBtn" Content="&#xE8BB;" FontFamily="Segoe MDL2 Assets" Padding="0" Width="32" Height="32" FontSize="11" Background="#EFEAF3" Foreground="#665372" ToolTip="关闭"/>
+     </StackPanel>
+     <TextBlock x:Name="pageTitle" Text="角色" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" Foreground="#392D4B"/>
+    </DockPanel>
+
+    <!-- 页面滚动区 -->
+    <ScrollViewer Grid.Row="1" x:Name="scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,0,6,0">
+     <Grid Margin="26,0,20,12">
+
+      <!-- 页面 0：角色 -->
+      <StackPanel x:Name="pageRole" Visibility="Visible">
+       <Border Style="{StaticResource Card}" Padding="20">
+        <Grid>
+         <Grid.ColumnDefinitions><ColumnDefinition Width="168"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+         <Border Width="148" Height="186" CornerRadius="14" Background="#FBF5FA" BorderBrush="#EFE2EE" BorderThickness="1" HorizontalAlignment="Left">
+          <Grid>
+           <TextBlock x:Name="roleEmptyArt" Text="暂无形象" Foreground="#A58FA4" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+           <Image x:Name="rolePreview" Stretch="Uniform" Margin="8"/>
+          </Grid>
+         </Border>
+         <StackPanel Grid.Column="1" VerticalAlignment="Center">
+          <TextBlock Text="桌宠名字" FontWeight="SemiBold" Margin="2,0,0,6"/>
+          <DockPanel Margin="0,0,0,14">
+           <Button x:Name="searchIpBtn" DockPanel.Dock="Right" Content="搜索角色" Margin="8,0,0,0"/>
+           <TextBox x:Name="charNameBox"/>
+          </DockPanel>
+          <TextBlock Text="性格设定" FontWeight="SemiBold" Margin="2,0,0,6"/>
+          <TextBox x:Name="charPersonaBox" Margin="0,0,0,8"/>
+          <TextBlock x:Name="charHintText" FontSize="12" Foreground="#8A7490" TextWrapping="Wrap" Margin="2,0,0,14"/>
+          <StackPanel Orientation="Horizontal">
+           <Button x:Name="saveRoleBtn" Content="保存" Margin="0,0,8,0"/>
+           <Button x:Name="publishBtn" Style="{StaticResource PrimaryBtn}" Content="生成并发布桌宠"/>
+          </StackPanel>
+         </StackPanel>
+        </Grid>
+       </Border>
+
+       <Border x:Name="roleSummaryCard" Style="{StaticResource Card}">
+        <UniformGrid Rows="1">
+         <StackPanel><TextBlock Text="当前作品" FontSize="12" Foreground="#8A7490"/><TextBlock x:Name="statProduct" FontSize="16" FontWeight="SemiBold" Margin="0,4,0,0"/></StackPanel>
+         <StackPanel><TextBlock Text="形象状态" FontSize="12" Foreground="#8A7490"/><TextBlock x:Name="statArt" FontSize="16" FontWeight="SemiBold" Margin="0,4,0,0"/></StackPanel>
+         <StackPanel><TextBlock Text="台词数量" FontSize="12" Foreground="#8A7490"/><TextBlock x:Name="statLines" FontSize="16" FontWeight="SemiBold" Margin="0,4,0,0"/></StackPanel>
+         <StackPanel><TextBlock Text="特殊动作" FontSize="12" Foreground="#8A7490"/><TextBlock x:Name="statMotions" FontSize="16" FontWeight="SemiBold" Margin="0,4,0,0"/></StackPanel>
+        </UniformGrid>
+       </Border>
+      </StackPanel>
+
+      <!-- 页面 1：形象 -->
+      <StackPanel x:Name="pageArt" Visibility="Collapsed">
+       <Border Style="{StaticResource Card}">
+        <Grid>
+         <Grid.ColumnDefinitions><ColumnDefinition Width="176"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+         <Border Width="156" Height="194" CornerRadius="14" Background="#FBF5FA" BorderBrush="#EFE2EE" BorderThickness="1" HorizontalAlignment="Left">
+          <Grid>
+           <TextBlock x:Name="artEmptyText" Text="预览" Foreground="#A58FA4" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+           <Image x:Name="artPreview" Stretch="Uniform" Margin="8"/>
+          </Grid>
+         </Border>
+         <StackPanel Grid.Column="1" VerticalAlignment="Top">
+          <TextBlock Text="本地形象素材" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10"/>
+          <WrapPanel Margin="0,0,0,10">
+           <Button x:Name="uploadArtBtn" Style="{StaticResource PrimaryBtn}" Content="上传形象" Margin="0,0,8,8"/>
+           <Button x:Name="setArtBtn" Content="设为当前形象" Margin="0,0,8,8"/>
+           <Button x:Name="extractArtBtn" Content="智能提取形象" Margin="0,0,8,8"/>
+           <Button x:Name="viewArtBtn" Content="查看原图" Margin="0,0,0,8"/>
+          </WrapPanel>
+          <ListBox x:Name="imageList" Height="118" BorderBrush="#EBE3F0" BorderThickness="1" Background="#FCFAFE" Padding="4"/>
+         </StackPanel>
+        </Grid>
+       </Border>
+
+       <Border Style="{StaticResource Card}">
+        <StackPanel>
+         <DockPanel Margin="0,0,0,10">
+          <Border x:Name="imgVipTag" DockPanel.Dock="Right" CornerRadius="8" Background="#FFF3DF" Padding="8,2" Visibility="Collapsed">
+           <TextBlock Text="VIP" FontSize="11" FontWeight="Bold" Foreground="#B96D09"/>
+          </Border>
+          <TextBlock Text="按描述自动搜图" FontSize="16" FontWeight="SemiBold"/>
+         </DockPanel>
+         <TextBlock x:Name="imgSearchHint" FontSize="12" Foreground="#8A7490" Margin="0,0,0,10" Visibility="Collapsed"/>
+         <DockPanel>
+          <Button x:Name="searchImgBtn" DockPanel.Dock="Right" Style="{StaticResource VipBtn}" Content="搜索下载" Margin="8,0,0,0"/>
+          <TextBox x:Name="imgCountBox" DockPanel.Dock="Right" Width="62" Text="10" TextAlignment="Center" Margin="8,0,0,0" ToolTip="下载数量（1~99）"/>
+          <TextBlock DockPanel.Dock="Right" Text="数量" VerticalAlignment="Center" Foreground="#7A6582" Margin="10,0,0,0"/>
+          <TextBox x:Name="imgReqBox" Text="粉色、战斗、全身"/>
+         </DockPanel>
+        </StackPanel>
+       </Border>
+      </StackPanel>
+
+      <!-- 页面 2：语音 -->
+      <StackPanel x:Name="pageVoice" Visibility="Collapsed">
+       <Border Style="{StaticResource Card}">
+        <StackPanel>
+         <TextBlock Text="音源素材" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10"/>
+         <DockPanel Margin="0,0,0,10">
+          <Button x:Name="pickAudioBtn" DockPanel.Dock="Right" Style="{StaticResource PrimaryBtn}" Content="上传音频" Margin="8,0,0,0"/>
+          <TextBox x:Name="refAudioBox"/>
+         </DockPanel>
+         <DockPanel>
+          <Button x:Name="searchAudioBtn" DockPanel.Dock="Right" Style="{StaticResource VipBtn}" Content="搜索音源" Margin="8,0,0,0"/>
+          <TextBox x:Name="audioReqBox" Text="元气日语少女原声"/>
+         </DockPanel>
+         <TextBlock x:Name="audioVipHint" FontSize="12" Foreground="#8A7490" Margin="2,8,0,0" Visibility="Collapsed"/>
+        </StackPanel>
+       </Border>
+
+       <Border Style="{StaticResource Card}">
+        <StackPanel>
+         <TextBlock Text="自定义台词合成" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10"/>
+         <Grid Margin="0,0,0,8">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="72"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <TextBlock Text="中文字幕" VerticalAlignment="Center"/>
+          <TextBox Grid.Column="1" x:Name="subtitleBox"/>
+         </Grid>
+         <Grid Margin="0,0,0,8">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="72"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <TextBlock Text="日语台词" VerticalAlignment="Center"/>
+          <DockPanel Grid.Column="1">
+           <Button x:Name="translateBtn" DockPanel.Dock="Right" Content="生成日语" Margin="8,0,0,0"/>
+           <TextBox x:Name="japaneseBox"/>
+          </DockPanel>
+         </Grid>
+         <Grid Margin="0,0,0,10">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="72"/><ColumnDefinition Width="136"/><ColumnDefinition Width="52"/><ColumnDefinition Width="130"/><ColumnDefinition Width="68"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <TextBlock Text="触发场景" VerticalAlignment="Center"/>
+          <ComboBox Grid.Column="1" x:Name="sceneBox"/>
+          <TextBlock Grid.Column="2" Text="情感" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+          <ComboBox Grid.Column="3" x:Name="emotionBox"/>
+          <TextBlock Grid.Column="4" Text="语气补充" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+          <TextBox Grid.Column="5" x:Name="toneNoteBox"/>
+         </Grid>
+         <StackPanel Orientation="Horizontal">
+          <Button x:Name="synthVoiceBtn" Style="{StaticResource PrimaryBtn}" Content="合成台词语音" Margin="0,0,8,0"/>
+          <Button x:Name="importVoiceBtn" Content="直接导入音频"/>
+         </StackPanel>
+        </StackPanel>
+       </Border>
+
+       <Border Style="{StaticResource Card}">
+        <StackPanel>
+         <TextBlock Text="已有台词试听与评价" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10"/>
+         <DockPanel Margin="0,0,0,10">
+          <Button x:Name="playVoiceBtn" DockPanel.Dock="Right" Content="试听" Margin="8,0,0,0" Width="76"/>
+          <ComboBox x:Name="voiceDropBox"/>
+         </DockPanel>
+         <DockPanel>
+          <Button x:Name="saveRateBtn" DockPanel.Dock="Right" Style="{StaticResource PrimaryBtn}" Content="保存评价" Margin="8,0,0,0"/>
+          <ComboBox x:Name="ratingBox" DockPanel.Dock="Left" Width="92" Margin="0,0,8,0"/>
+          <TextBox x:Name="reviewNoteBox"/>
+         </DockPanel>
+        </StackPanel>
+       </Border>
+      </StackPanel>
+
+      <!-- 页面 3：动作 -->
+      <StackPanel x:Name="pageMotion" Visibility="Collapsed">
+       <Border Style="{StaticResource Card}">
+        <StackPanel>
+         <TextBlock Text="基础动作（默认内置）" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10"/>
+         <WrapPanel x:Name="basicMotionWrap"/>
+        </StackPanel>
+       </Border>
+
+       <Border Style="{StaticResource Card}">
+        <StackPanel>
+         <DockPanel Margin="0,0,0,10">
+          <Border x:Name="motionQuotaPill" DockPanel.Dock="Right" CornerRadius="8" Background="#E6F7EF" Padding="9,3" Visibility="Collapsed">
+           <TextBlock x:Name="motionQuotaText" FontSize="12" FontWeight="SemiBold" Foreground="#1E7B53"/>
+          </Border>
+          <TextBlock Text="文字描述生成特殊动作" FontSize="16" FontWeight="SemiBold"/>
+         </DockPanel>
+         <DockPanel Margin="0,0,0,12">
+          <Button x:Name="genMotionBtn" DockPanel.Dock="Right" Style="{StaticResource PrimaryBtn}" Content="生成动作" Margin="8,0,0,0"/>
+          <CheckBox x:Name="motionLoopChk" DockPanel.Dock="Right" Content="循环" Margin="10,0,0,0"/>
+          <TextBox x:Name="motionSecBox" DockPanel.Dock="Right" Width="58" Text="2.0" TextAlignment="Center" Margin="6,0,0,0" ToolTip="动作时长（秒）"/>
+          <TextBlock DockPanel.Dock="Right" Text="时长(秒)" VerticalAlignment="Center" Foreground="#7A6582" Margin="10,0,0,0"/>
+          <TextBox x:Name="motionDescBox"/>
+         </DockPanel>
+         <DockPanel>
+          <Button x:Name="delMotionBtn" DockPanel.Dock="Right" Content="删除" Margin="8,0,0,0"/>
+          <Button x:Name="previewMotionBtn" DockPanel.Dock="Right" Content="预览动作" Margin="8,0,0,0"/>
+          <ComboBox x:Name="motionListBox"/>
+         </DockPanel>
+        </StackPanel>
+       </Border>
+      </StackPanel>
+
+     </Grid>
+    </ScrollViewer>
+
+    <!-- 底部状态栏 -->
+    <DockPanel Grid.Row="2" Margin="26,0,22,4">
+     <ProgressBar x:Name="busyBar" DockPanel.Dock="Right" Width="136" Height="5" IsIndeterminate="True" Visibility="Collapsed" Foreground="#C83A77" Background="#EFE7F1" BorderThickness="0" VerticalAlignment="Center"/>
+     <TextBlock x:Name="statusText" FontSize="12" Foreground="#88738E" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+    </DockPanel>
+   </Grid>
+  </Grid>
+ </Border>
+</Window>

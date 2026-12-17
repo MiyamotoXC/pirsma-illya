@@ -1,0 +1,320 @@
+"""WPF 工作台与本地 Python 引擎的统一 JSON 桥接入口。"""
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+import emotion as emo
+import library as lib
+import motion_designer
+import motion_editor
+import online
+import pipeline
+import planner
+import providers as api
+
+ROLE_CN = {"illya": "伊莉雅", "kuro": "小黑", "miyu": "美游"}
+
+
+def _list_products():
+    items = []
+    for p in sorted(lib.PRODUCTS.iterdir(), key=lambda x: x.name):
+        if p.is_dir() and (p / "角色包/active.json").is_file():
+            items.append(p.name)
+    return items
+
+
+def _list_roles():
+    active = lib.read(lib.PACKS / "active.json") if (lib.PACKS / "active.json").is_file() else {}
+    roles = list(active.keys())
+    if lib.DRAFTS.is_dir():
+        for path in sorted(lib.DRAFTS.glob("*.json")):
+            if path.name.endswith((".plan.json", ".workflow.json", ".reviews.json", ".采集.json")):
+                continue
+            data = lib.read(path)
+            if path.stem not in roles and isinstance(data, dict) and data.get("id") == path.stem:
+                roles.append(path.stem)
+    if not roles:
+        roles = ["pet"]
+    return [dict(id=r, label=ROLE_CN.get(r, lib.draft(r).get("name") or r)) for r in roles]
+
+
+def _get_state(role=""):
+    roles = _list_roles()
+    rid = role or roles[0]["id"]
+    d = lib.draft(rid)
+    portrait_rel = d.get("image", "")
+    portrait_abs = ""
+    if portrait_rel:
+        cand = lib.inside(lib.ROOT, portrait_rel)
+        if cand.is_file():
+            portrait_abs = str(cand)
+
+    images = []
+    if lib.INDEX.is_file():
+        for row in lib.read(lib.INDEX):
+            rel = row.get("file", "")
+            full = lib.inside(lib.ROOT, rel) if rel else None
+            if full and full.is_file():
+                images.append(dict(file=rel, name=full.name, path=str(full)))
+
+    lines = []
+    for l in d.get("lines", []):
+        audio_rel = l.get("audio", "")
+        audio_abs = ""
+        if audio_rel:
+            p = lib.inside(lib.ROOT, audio_rel)
+            if p.is_file():
+                audio_abs = str(p)
+        lines.append(
+            dict(
+                id=l.get("id", ""),
+                text=l.get("text", ""),
+                japanese=l.get("japanese", ""),
+                scene=l["events"][0] if l.get("events") else "custom",
+                emotion=l["emotions"][0] if l.get("emotions") else "自动判断",
+                toneNote=l.get("toneNote", ""),
+                rating=int(l.get("rating") or 0),
+                reviewNote=l.get("reviewNote", ""),
+                origin=l.get("origin", "原声"),
+                audioPath=audio_abs,
+            )
+        )
+
+    ref_audio = ""
+    preferred = api.preferred_gsv(rid)
+    if preferred and preferred.is_file():
+        ref_audio = str(preferred)
+    else:
+        selected = lib.ROOT / "日语原声/已选声线/声线.json"
+        if selected.is_file():
+            entry = lib.read(selected).get(rid)
+            if entry:
+                cand = selected.parent / entry["sample"]
+                if cand.is_file():
+                    ref_audio = str(cand)
+
+    motions = motion_designer.list_motions_zh()
+    custom_count = sum(1 for m in motions if m["is_custom"])
+    cfg = online.settings()
+    st = online.status()
+
+    return dict(
+        product=lib.BASE.name,
+        productDir=str(lib.BASE),
+        exePath=str(lib.BASE / "桌宠.exe"),
+        products=_list_products(),
+        devMode=lib.is_dev_mode(),
+        teamProduct=(lib.BASE.name == "魔伊"),
+        roles=roles,
+        role=rid,
+        name=d.get("name", ""),
+        persona=d.get("persona", ""),
+        portraitRel=portrait_rel,
+        portraitPath=portrait_abs,
+        hasModel=bool(d.get("model")),
+        published=bool(lib.read(lib.PACKS / "active.json")) if (lib.PACKS / "active.json").is_file() else False,
+        images=images,
+        lines=lines,
+        refAudio=ref_audio,
+        emotions=["自动判断"] + list(emo.PROFILES.keys()),
+        basicMotions=[zh for _, zh in motion_designer.BASIC_MOTION_LABELS],
+        motions=motions,
+        customMotionCount=custom_count,
+        customMotionLimit=motion_designer.MAX_SPECIAL_MOTIONS,
+        onlineStatus=st,
+        onlineConfig=dict(
+            enabled=cfg.get("enabled") is True,
+            endpoint=cfg.get("endpoint", ""),
+            model=cfg.get("model", ""),
+            api_key=cfg.get("api_key", ""),
+        ),
+    )
+
+
+def handle(req):
+    action = req.get("action", "")
+    product = req.get("product", "")
+    if product and action != "create_product":
+        lib.switch_product(product)
+
+    role = req.get("role", "")
+
+    if action == "state":
+        return _get_state(role)
+
+    if action == "create_product":
+        name = str(req.get("name", "")).strip()
+        created = lib.create_product(name)
+        lib.switch_product(created.name)
+        return _get_state("pet")
+
+    if action == "search_character":
+        name = str(req.get("name", "")).strip()
+        persona = str(req.get("persona", "")).strip()
+        tier = "paid" if (lib.is_dev_mode() or online.status().get("enabled")) else "free"
+        plan = planner.research_character(name, persona=persona, tier=tier, allow_fallback=True)
+        return dict(plan=plan, state=_get_state(role))
+
+    if action == "save_character":
+        name = str(req.get("name", "")).strip()
+        if not name:
+            raise ValueError("请填写桌宠名字")
+        lib.update(role, name=name, persona=str(req.get("persona", "")).strip())
+        return _get_state(role)
+
+    if action == "publish_character":
+        name = str(req.get("name", "")).strip()
+        if not name:
+            raise ValueError("请先填写桌宠名字")
+        lib.update(role, name=name, persona=str(req.get("persona", "")).strip())
+        d = lib.draft(role)
+        if not d.get("image"):
+            raise ValueError("请先在「形象」页面上传并选择一张角色立绘")
+        if not d.get("model"):
+            try:
+                lib.auto_rig(role)
+            except Exception:
+                pass
+        if not lib.draft(role).get("lines"):
+            with tempfile.TemporaryDirectory() as td:
+                wav = Path(td) / "startup.wav"
+                pipeline._make_placeholder_wav(wav)
+                lib.add_voice(role, wav, f"你好呀，我是{name}！", scene="startup", japanese="こんにちは！", origin="默认提示音")
+        version = lib.publish(role)
+        return dict(version=version, state=_get_state(role))
+
+    if action == "upload_images":
+        files = req.get("files") or []
+        name = str(req.get("name", "")).strip() or role
+        auto_extract = bool(req.get("autoExtract", True))
+        added = []
+        for f in files:
+            rel = lib.import_picture(Path(f), [name])
+            if auto_extract:
+                full = lib.inside(lib.ROOT, rel)
+                if not pipeline._has_transparency(full):
+                    rel = lib.extract_portrait(role, rel)
+            added.append(rel)
+        if added and not lib.draft(role).get("image"):
+            lib.update(role, image=added[0], model="")
+        return dict(added=added, state=_get_state(role))
+
+    if action == "set_portrait":
+        rel = str(req.get("file", "")).strip()
+        lib.update(role, image=rel, model="")
+        return _get_state(role)
+
+    if action == "extract_character":
+        rel = str(req.get("file", "")).strip()
+        out = lib.extract_portrait(role, rel)
+        lib.update(role, image=out, model="")
+        return dict(file=out, state=_get_state(role))
+
+    if action == "search_images":
+        tier = "paid" if (lib.is_dev_mode() or online.status().get("enabled")) else "free"
+        res = api.vip_search_images(role, req.get("name") or role, req.get("requirement", ""), count=int(req.get("count", 10)), tier=tier)
+        return dict(result=res, state=_get_state(role))
+
+    if action == "search_audio":
+        tier = "paid" if (lib.is_dev_mode() or online.status().get("enabled")) else "free"
+        res = api.vip_search_audio(role, req.get("name") or role, req.get("requirement", ""), tier=tier)
+        return dict(result=res, state=_get_state(role))
+
+    if action == "translate_line":
+        jp = api.translate(str(req.get("subtitle", "")).strip())
+        return dict(japanese=jp)
+
+    if action == "upload_voice":
+        emo_val = str(req.get("emotion", "")).strip()
+        emotions = [emo_val] if emo_val and emo_val != "自动判断" else None
+        lib.add_voice(
+            role,
+            str(req.get("audio", "")).strip(),
+            str(req.get("subtitle", "")).strip(),
+            scene=str(req.get("scene", "custom")).strip(),
+            japanese=str(req.get("japanese", "")).strip(),
+            emotions=emotions,
+            tone_note=str(req.get("toneNote", "")).strip(),
+        )
+        return _get_state(role)
+
+    if action == "synth_voice":
+        emo_val = str(req.get("emotion", "")).strip()
+        emo_override = "" if emo_val == "自动判断" else emo_val
+        backend = "gsv-local" if api.preferred_gsv(role) else "qwen-local"
+        api.synth(
+            role,
+            str(req.get("audio", "")).strip(),
+            str(req.get("japanese", "")).strip(),
+            str(req.get("subtitle", "")).strip(),
+            scene=str(req.get("scene", "custom")).strip(),
+            backend=backend,
+            emotion_override=emo_override,
+            tone_note=str(req.get("toneNote", "")).strip(),
+        )
+        return _get_state(role)
+
+    if action == "rate_voice":
+        lib.rate_voice(
+            role,
+            str(req.get("lineId", "")).strip(),
+            int(req.get("rating", 5)),
+            review_note=str(req.get("reviewNote", "")).strip(),
+            tone_note=str(req.get("toneNote", "")).strip(),
+            emotion=str(req.get("emotion", "")).strip(),
+        )
+        return _get_state(role)
+
+    if action == "design_motion":
+        desc = str(req.get("description", "")).strip()
+        sec_raw = str(req.get("seconds", "")).strip()
+        sec = float(sec_raw) if sec_raw else None
+        tier = "paid" if (lib.is_dev_mode() or online.status().get("enabled")) else "free"
+        designed = motion_designer.design_motion(desc, seconds=sec, loop=bool(req.get("loop", False)), tier=tier, allow_fallback=True)
+        saved = motion_designer.save_motion(designed["motion"])
+        return dict(motion=saved["motion"], provider=designed["provider"], state=_get_state(role))
+
+    if action == "delete_motion":
+        motion_designer.delete_motion(str(req.get("motionId", "")).strip())
+        return _get_state(role)
+
+    if action == "preview_motion":
+        mid = str(req.get("motionId", "")).strip()
+        target = motion_designer.motions_path()
+        items = lib.read(target) if target.is_file() else lib.read(lib.STUDIO / "motions.json")
+        motion_editor.preview_motion(role, mid, items)
+        return dict(ok=True)
+
+    if action == "save_online":
+        online.save(
+            bool(req.get("enabled", False)),
+            str(req.get("endpoint", "")).strip(),
+            str(req.get("model", "")).strip(),
+            str(req.get("api_key", "")).strip(),
+        )
+        return _get_state(role)
+
+    if action == "test_online":
+        reply = online.request_text("请回复 OK")
+        return dict(reply=reply)
+
+    raise ValueError("未知操作：" + str(action))
+
+
+def main():
+    sys.stdin.reconfigure(encoding="utf8")
+    sys.stdout.reconfigure(encoding="utf8")
+    raw = sys.stdin.read().strip()
+    req = json.loads(raw) if raw else {"action": "state"}
+    try:
+        data = handle(req)
+        print(json.dumps({"ok": True, "data": data}, ensure_ascii=False))
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

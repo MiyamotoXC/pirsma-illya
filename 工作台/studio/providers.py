@@ -273,40 +273,46 @@ def finish_chibi(role):
 
 
 def vip_search_images(role, name, requirement, count=10, tier="free"):
-    """VIP-only: use LLM to plan query/filter criteria and collect up to 99 images."""
+    """按需求描述搜索并下载图片，用户免费版禁止联网下载，开发者版无限制。"""
     import online
-    if tier != "paid" or not online.status().get("enabled"):
-        raise ValueError("按需求联网搜图下载为 VIP 专属功能。免费版请直接点击「上传图片」使用本地素材。")
+    if not lib.is_dev_mode() and (tier != "paid" or not online.status().get("enabled")):
+        raise ValueError("按需求联网搜图下载为 VIP 功能，请先升级配置或直接上传本地图片。")
     limit = max(1, min(99, int(count)))
     req = (requirement or "").strip()
     if not req:
-        raise ValueError("请填写图片需求描述，例如：粉色、战斗、全身 Q 版")
-    prompt = (
-        f"用户要为角色「{name}」搜索桌宠立绘图片，需求描述：「{req}」，目标数量：{limit} 张。\n"
-        "请给出 1 条最精准的搜索关键词（日文或英文均可），只输出搜索词本身，不要解释。"
-    )
-    query = online.request_text(prompt, task="dialogue").strip().splitlines()[0][:120]
+        raise ValueError("请填写图片需求描述")
+    if online.status().get("enabled"):
+        prompt = (
+            f"用户要为角色「{name}」搜索桌宠立绘图片，需求描述：「{req}」，目标数量：{limit} 张。\n"
+            "请给出 1 条最精准的搜索关键词（日文或英文均可），只输出搜索词本身，不要解释。"
+        )
+        query = online.request_text(prompt, task="dialogue").strip().splitlines()[0][:120]
+    else:
+        query = f"{name} {req}".strip()
     found = discover(role, query=query)
     pages = found.get("pages") or []
     if not pages:
-        return dict(query=query, limit=limit, saved=0, message="未找到可采集网页；可配置 BRAVE_SEARCH_API_KEY 或直接上传本地图片。")
+        return dict(query=query, limit=limit, saved=0, message="未找到可采集网页，可先配置搜索密钥或直接上传本地图片。")
     summary = collect(role, pages[:limit])
     return dict(query=query, limit=limit, **summary)
 
 
 def vip_search_audio(role, name, requirement, tier="free"):
-    """VIP-only: search voice/audio sources matching user description."""
+    """按需求描述搜索音源来源，用户免费版禁止联网下载，开发者版无限制。"""
     import online
-    if tier != "paid" or not online.status().get("enabled"):
-        raise ValueError("按需求联网搜索下载音源为 VIP 专属功能。免费版请直接点击「上传音频」使用本地素材。")
+    if not lib.is_dev_mode() and (tier != "paid" or not online.status().get("enabled")):
+        raise ValueError("按需求联网搜索下载音源为 VIP 功能，请先升级配置或直接上传本地音频。")
     req = (requirement or "").strip()
     if not req:
-        raise ValueError("请填写音源需求描述，例如：元气日语少女原声、温柔御姐音色")
-    prompt = (
-        f"用户要为桌宠角色「{name}」寻找语音参考音源，需求：「{req}」。\n"
-        "请给出适合检索的关键词与简短建议（60字以内）。"
-    )
-    advice = online.request_text(prompt, task="dialogue").strip()
+        raise ValueError("请填写音源需求描述")
+    if online.status().get("enabled"):
+        prompt = (
+            f"用户要为桌宠角色「{name}」寻找语音参考音源，需求：「{req}」。\n"
+            "请给出适合检索的关键词与简短建议（60字以内）。"
+        )
+        advice = online.request_text(prompt, task="dialogue").strip()
+    else:
+        advice = f"已按关键词检索：{name} {req}"
     found = discover(role, query=f"{name} {req} voice audio")
     return dict(advice=advice, pages=found.get("pages", [])[:10])
 

@@ -332,9 +332,14 @@ def attach_motion(role, action, filename):
     return update(role, model=str(path.resolve()))
 
 
+def is_dev_mode():
+    """本机开发者模式拥有无限权限。"""
+    return os.environ.get("PET_DEV_MODE") == "1"
+
+
 def is_team_enabled(name=None):
-    """Multi-character team mode is currently exclusive to the flagship 魔伊 product."""
-    return (name or BASE.name) == "魔伊"
+    """多角色组队在用户版中为魔伊专用，开发者版无限制。"""
+    return is_dev_mode() or (name or BASE.name) == "魔伊"
 
 
 def assert_single_role_allowed(role):
