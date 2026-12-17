@@ -264,94 +264,83 @@
        <Border Style="{StaticResource Card}">
         <StackPanel>
          <DockPanel Margin="0,0,0,10">
-          <Border x:Name="themeLabelBadge" DockPanel.Dock="Right" CornerRadius="8" Background="#F5ECF5" Padding="9,3">
-           <TextBlock x:Name="themeLabelText" Text="星光樱粉" FontSize="11" FontWeight="SemiBold" Foreground="#7A3E73"/>
-          </Border>
-          <TextBlock Text="主题与聊天气泡定制" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+           <Border Width="28" Height="28" CornerRadius="8" Background="#F6EFF7" BorderBrush="#E5D7E4" BorderThickness="1" Margin="0,0,6,0" ToolTip="当前应用图标">
+            <Image x:Name="iconPreview" Stretch="Uniform" Margin="2"/>
+           </Border>
+           <Button x:Name="pickIconBtn" Content="上传图标" Padding="9,5" FontSize="12" Margin="0,0,6,0"/>
+           <Button x:Name="portraitIconBtn" Content="立绘作图标" Padding="9,5" FontSize="12"/>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+           <TextBlock Text="主题与聊天气泡" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+           <Border x:Name="themeLabelBadge" CornerRadius="8" Background="#F5ECF5" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
+            <TextBlock x:Name="themeLabelText" Text="星光樱粉" FontSize="11" FontWeight="SemiBold" Foreground="#7A3E73"/>
+           </Border>
+          </StackPanel>
          </DockPanel>
 
-         <!-- AI 一句话定制 + 快捷预设切换 -->
-         <Grid Margin="0,0,0,12">
-          <Grid.ColumnDefinitions>
-           <ColumnDefinition Width="*"/>
-           <ColumnDefinition Width="Auto"/>
-           <ColumnDefinition Width="126"/>
-          </Grid.ColumnDefinitions>
-          <TextBox x:Name="themePromptBox" Grid.Column="0" Text="温柔奶油樱粉，大圆角半透明气泡" ToolTip="输入想要的主题配色、气泡形状或透明度需求，点击 AI 定制"/>
-          <Button x:Name="aiThemeBtn" Grid.Column="1" Style="{StaticResource PrimaryBtn}" Content="AI 定制" Padding="13,7" Margin="8,0"/>
-          <ComboBox x:Name="themeBox" Grid.Column="2" ToolTip="快捷切换预设主题"/>
-         </Grid>
+         <!-- 默认模板快捷胶囊 -->
+         <WrapPanel x:Name="themePresetWrap" Margin="0,0,0,10"/>
 
-         <!-- 左右分栏：左侧精细气泡参数，右侧实时主题与气泡预览 + 应用图标 -->
+         <!-- 语言描述 AI 定制 -->
+         <DockPanel Margin="0,0,0,12">
+          <Button x:Name="aiThemeBtn" DockPanel.Dock="Right" Style="{StaticResource PrimaryBtn}" Content="AI 定制" Padding="14,7" Margin="8,0,0,0"/>
+          <TextBox x:Name="themePromptBox" Text="温柔奶油樱粉，大圆角半透明气泡" ToolTip="用自然语言描述想要的主题色调与聊天气泡风格"/>
+         </DockPanel>
+
+         <!-- 极简左右栏：左侧实时聊天气泡预览，右侧可视化色点取色与保存 -->
          <Grid>
-          <Grid.ColumnDefinitions><ColumnDefinition Width="1.15*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="0.95*"/></Grid.ColumnDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="1.05*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="1.15*"/></Grid.ColumnDefinitions>
 
-          <!-- 左侧：气泡色码与滑块 -->
-          <StackPanel Grid.Column="0">
-           <Grid Margin="0,0,0,8">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <StackPanel Grid.Column="0">
-             <TextBlock Text="气泡底色" FontSize="11" Foreground="#8A7490" Margin="2,0,0,3"/>
-             <TextBox x:Name="bubbleBgBox" Padding="7,5" FontSize="12"/>
-            </StackPanel>
-            <StackPanel Grid.Column="2">
-             <TextBlock Text="边框颜色" FontSize="11" Foreground="#8A7490" Margin="2,0,0,3"/>
-             <TextBox x:Name="bubbleBorderBox" Padding="7,5" FontSize="12"/>
-            </StackPanel>
-            <StackPanel Grid.Column="4">
-             <TextBlock Text="文字颜色" FontSize="11" Foreground="#8A7490" Margin="2,0,0,3"/>
-             <TextBox x:Name="bubbleTextBox" Padding="7,5" FontSize="12"/>
-            </StackPanel>
-           </Grid>
-
-           <Grid Margin="0,0,0,6">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions>
-            <TextBlock Text="圆角" FontSize="12" Foreground="#7A6582" VerticalAlignment="Center"/>
-            <Slider x:Name="bubbleRadiusSlider" Grid.Column="1" Minimum="2" Maximum="24" Value="14" IsSnapToTickEnabled="True" TickFrequency="1" VerticalAlignment="Center"/>
-            <TextBlock x:Name="bubbleRadiusVal" Grid.Column="2" Text="14" FontSize="12" Foreground="#72456E" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-           </Grid>
-
-           <Grid Margin="0,0,0,6">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions>
-            <TextBlock Text="透明度" FontSize="12" Foreground="#7A6582" VerticalAlignment="Center"/>
-            <Slider x:Name="bubbleOpacitySlider" Grid.Column="1" Minimum="45" Maximum="100" Value="96" IsSnapToTickEnabled="True" TickFrequency="1" VerticalAlignment="Center"/>
-            <TextBlock x:Name="bubbleOpacityVal" Grid.Column="2" Text="96%" FontSize="12" Foreground="#72456E" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-           </Grid>
-
-           <Grid Margin="0,0,0,10">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions>
-            <TextBlock Text="字号" FontSize="12" Foreground="#7A6582" VerticalAlignment="Center"/>
-            <Slider x:Name="bubbleFontSlider" Grid.Column="1" Minimum="11" Maximum="18" Value="13" IsSnapToTickEnabled="True" TickFrequency="1" VerticalAlignment="Center"/>
-            <TextBlock x:Name="bubbleFontVal" Grid.Column="2" Text="13" FontSize="12" Foreground="#72456E" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-           </Grid>
-
-           <DockPanel>
-            <Button x:Name="saveBubbleBtn" DockPanel.Dock="Right" Content="保存气泡与主题" Padding="12,6" FontSize="12"/>
-            <CheckBox x:Name="bubbleShadowChk" Content="柔和阴影" IsChecked="True" FontSize="12" Foreground="#5C3C62"/>
-           </DockPanel>
-          </StackPanel>
-
-          <!-- 右侧：实时主题渐变 + 1:1 聊天气泡预览 + 作品应用图标 -->
-          <StackPanel Grid.Column="2">
-           <Border x:Name="bubblePreviewCanvas" Height="116" CornerRadius="13" Padding="14" Margin="0,0,0,12">
-            <Border.Background>
-             <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-              <GradientStop Color="#FFE5EF" Offset="0"/><GradientStop Color="#F6ECFA" Offset="0.54"/><GradientStop Color="#E9E5FF" Offset="1"/>
-             </LinearGradientBrush>
-            </Border.Background>
-            <Border x:Name="bubblePreviewBox" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="220" CornerRadius="14" Background="#FFF8FB" BorderBrush="#DEABC2" BorderThickness="1.2" Padding="12,8">
-             <TextBlock x:Name="bubblePreviewText" Text="哥哥，今天也一起加油吧！" FontSize="13" Foreground="#5E354E" TextWrapping="Wrap"/>
-            </Border>
+          <Border x:Name="bubblePreviewCanvas" Grid.Column="0" Height="96" CornerRadius="13" Padding="12">
+           <Border.Background>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+             <GradientStop Color="#FFE5EF" Offset="0"/><GradientStop Color="#F6ECFA" Offset="0.54"/><GradientStop Color="#E9E5FF" Offset="1"/>
+            </LinearGradientBrush>
+           </Border.Background>
+           <Border x:Name="bubblePreviewBox" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="220" CornerRadius="14" Background="#FFF8FB" BorderBrush="#DEABC2" BorderThickness="1.2" Padding="12,7">
+            <TextBlock x:Name="bubblePreviewText" Text="哥哥，今天也由我陪着你呀！" FontSize="13" Foreground="#5E354E" TextWrapping="Wrap"/>
            </Border>
+          </Border>
 
+          <StackPanel Grid.Column="2" VerticalAlignment="Center">
+           <!-- 4 个可视化颜色圆点（点击弹出 Win11 风格编辑颜色弹窗） -->
+           <UniformGrid Rows="1" Margin="0,0,0,10">
+            <Button x:Name="pickAccentBtn" Padding="6,6" Margin="0,0,6,0" ToolTip="点击编辑主题强调色">
+             <StackPanel Orientation="Horizontal">
+              <Ellipse x:Name="swatchAccent" Width="16" Height="16" Fill="#C83A77" Stroke="#D8CADB" StrokeThickness="1" Margin="0,0,6,0"/>
+              <TextBlock Text="主色" FontSize="12" VerticalAlignment="Center"/>
+             </StackPanel>
+            </Button>
+            <Button x:Name="pickBubbleBgBtn" Padding="6,6" Margin="0,0,6,0" ToolTip="点击编辑气泡背景色">
+             <StackPanel Orientation="Horizontal">
+              <Ellipse x:Name="swatchBubbleBg" Width="16" Height="16" Fill="#FFF8FB" Stroke="#D8CADB" StrokeThickness="1" Margin="0,0,6,0"/>
+              <TextBlock Text="气泡" FontSize="12" VerticalAlignment="Center"/>
+             </StackPanel>
+            </Button>
+            <Button x:Name="pickBubbleBorderBtn" Padding="6,6" Margin="0,0,6,0" ToolTip="点击编辑气泡边框色">
+             <StackPanel Orientation="Horizontal">
+              <Ellipse x:Name="swatchBubbleBorder" Width="16" Height="16" Fill="#DEABC2" Stroke="#D8CADB" StrokeThickness="1" Margin="0,0,6,0"/>
+              <TextBlock Text="边框" FontSize="12" VerticalAlignment="Center"/>
+             </StackPanel>
+            </Button>
+            <Button x:Name="pickBubbleTextBtn" Padding="6,6" ToolTip="点击编辑气泡文字色">
+             <StackPanel Orientation="Horizontal">
+              <Ellipse x:Name="swatchBubbleText" Width="16" Height="16" Fill="#5E354E" Stroke="#D8CADB" StrokeThickness="1" Margin="0,0,6,0"/>
+              <TextBlock Text="文字" FontSize="12" VerticalAlignment="Center"/>
+             </StackPanel>
+            </Button>
+           </UniformGrid>
+
+           <!-- 紧凑一行：圆角 / 透明 / 阴影 + 保存 -->
            <DockPanel>
-            <Border x:Name="themeSwatch" DockPanel.Dock="Left" Width="32" Height="32" CornerRadius="9" Background="#C83A77" Margin="0,0,8,0" ToolTip="当前主强调色"/>
-            <Border DockPanel.Dock="Left" Width="32" Height="32" CornerRadius="9" Background="#F6EFF7" BorderBrush="#E5D7E4" BorderThickness="1" Margin="0,0,8,0" ToolTip="应用图标">
-             <Image x:Name="iconPreview" Stretch="Uniform" Margin="3"/>
-            </Border>
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
-             <Button x:Name="pickIconBtn" Content="上传图标" Padding="9,6" FontSize="12" Margin="0,0,6,0"/>
-             <Button x:Name="portraitIconBtn" Content="立绘作图标" Padding="9,6" FontSize="12"/>
+            <Button x:Name="saveBubbleBtn" DockPanel.Dock="Right" Style="{StaticResource PrimaryBtn}" Content="保存" Padding="13,6" FontSize="12" Margin="8,0,0,0"/>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+             <TextBlock Text="圆角" FontSize="12" Foreground="#7A6582" VerticalAlignment="Center" Margin="0,0,4,0"/>
+             <Slider x:Name="bubbleRadiusSlider" Width="62" Minimum="2" Maximum="24" Value="14" IsSnapToTickEnabled="True" TickFrequency="1" VerticalAlignment="Center"/>
+             <TextBlock Text="透明" FontSize="12" Foreground="#7A6582" VerticalAlignment="Center" Margin="8,0,4,0"/>
+             <Slider x:Name="bubbleOpacitySlider" Width="62" Minimum="45" Maximum="100" Value="96" IsSnapToTickEnabled="True" TickFrequency="1" VerticalAlignment="Center"/>
+             <CheckBox x:Name="bubbleShadowChk" Content="阴影" IsChecked="True" FontSize="12" Foreground="#5C3C62" Margin="8,0,0,0"/>
             </StackPanel>
            </DockPanel>
           </StackPanel>

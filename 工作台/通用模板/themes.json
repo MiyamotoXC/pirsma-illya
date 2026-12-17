@@ -34,6 +34,23 @@
     "bubbleShadow": true
   },
   {
+    "id": "cream",
+    "label": "温柔奶油",
+    "accent": "#B56E4B",
+    "accent2": "#D49463",
+    "grad1": "#FFF5E9",
+    "grad2": "#FBF0E4",
+    "grad3": "#F5E6D8",
+    "bubbleBg": "#FFFBF6",
+    "bubbleBorder": "#DFC0A3",
+    "text": "#5A3D2E",
+    "bubbleRadius": 16,
+    "bubbleBorderWidth": 1.2,
+    "bubbleOpacity": 0.96,
+    "bubbleFontSize": 13,
+    "bubbleShadow": true
+  },
+  {
     "id": "azure",
     "label": "苍穹蔚蓝",
     "accent": "#2B78C5",
@@ -98,6 +115,23 @@
     "bubbleRadius": 14,
     "bubbleBorderWidth": 1.2,
     "bubbleOpacity": 0.96,
+    "bubbleFontSize": 13,
+    "bubbleShadow": true
+  },
+  {
+    "id": "midnight",
+    "label": "深邃星夜",
+    "accent": "#6C8CFF",
+    "accent2": "#A06CD5",
+    "grad1": "#1A1F36",
+    "grad2": "#232946",
+    "grad3": "#2B2145",
+    "bubbleBg": "#1F2540",
+    "bubbleBorder": "#7B93E8",
+    "text": "#EEF2FF",
+    "bubbleRadius": 14,
+    "bubbleBorderWidth": 1.3,
+    "bubbleOpacity": 0.92,
     "bubbleFontSize": 13,
     "bubbleShadow": true
   }

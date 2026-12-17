@@ -76,6 +76,10 @@ internal sealed class StudioApp {
     string artStageFile = "";
     string artStagePath = "";
     string artStageMode = "raw";
+    Color editAccent = Color.FromRgb(200, 58, 119);
+    Color editBubbleBg = Color.FromRgb(255, 248, 251);
+    Color editBubbleBorder = Color.FromRgb(222, 171, 194);
+    Color editBubbleText = Color.FromRgb(94, 53, 78);
     SoundPlayer soundPlayer;
 
     StudioApp(string initialProduct) {
@@ -274,16 +278,7 @@ internal sealed class StudioApp {
             });
         };
 
-        // 作品主题、AI 定制与聊天气泡实时预览
-        Part<ComboBox>("themeBox").SelectionChanged += (s, e) => {
-            if (syncingUi) return;
-            int idx = Part<ComboBox>("themeBox").SelectedIndex;
-            if (idx < 0 || idx >= themeItems.Count) return;
-            string tid = Str(themeItems[idx], "id");
-            RunAction("正在切换预设主题...", new Dictionary<string, object> {
-                { "action", "save_theme" }, { "product", currentProduct }, { "role", currentRole }, { "themeId", tid },
-            }, data => { ApplyState(data); SetStatus("主题与聊天气泡已切换（重启该桌宠生效）"); });
-        };
+        // 作品主题、AI 定制与可视化取色器联动
         Part<Button>("aiThemeBtn").Click += (s, e) => {
             string req = Part<TextBox>("themePromptBox").Text.Trim();
             if (string.IsNullOrEmpty(req)) { Info("请输入想要的主题或聊天气泡风格描述"); return; }
@@ -300,33 +295,47 @@ internal sealed class StudioApp {
                 SetStatus("已生成并应用定制主题「" + Str(th, "label") + "」");
             });
         };
+        Part<Button>("pickAccentBtn").Click += (s, e) => {
+            Color? picked = OpenColorPickerDialog("编辑主题主色", editAccent);
+            if (picked.HasValue) { editAccent = picked.Value; RefreshLiveBubblePreview(); }
+        };
+        Part<Button>("pickBubbleBgBtn").Click += (s, e) => {
+            Color? picked = OpenColorPickerDialog("编辑聊天气泡背景色", editBubbleBg);
+            if (picked.HasValue) { editBubbleBg = picked.Value; RefreshLiveBubblePreview(); }
+        };
+        Part<Button>("pickBubbleBorderBtn").Click += (s, e) => {
+            Color? picked = OpenColorPickerDialog("编辑聊天气泡边框色", editBubbleBorder);
+            if (picked.HasValue) { editBubbleBorder = picked.Value; RefreshLiveBubblePreview(); }
+        };
+        Part<Button>("pickBubbleTextBtn").Click += (s, e) => {
+            Color? picked = OpenColorPickerDialog("编辑聊天气泡文字色", editBubbleText);
+            if (picked.HasValue) { editBubbleText = picked.Value; RefreshLiveBubblePreview(); }
+        };
         RoutedPropertyChangedEventHandler<double> onBubbleSlider = (s, e) => {
             if (!syncingUi) RefreshLiveBubblePreview();
         };
         Part<Slider>("bubbleRadiusSlider").ValueChanged += onBubbleSlider;
         Part<Slider>("bubbleOpacitySlider").ValueChanged += onBubbleSlider;
-        Part<Slider>("bubbleFontSlider").ValueChanged += onBubbleSlider;
         Part<CheckBox>("bubbleShadowChk").Click += (s, e) => { if (!syncingUi) RefreshLiveBubblePreview(); };
-        TextChangedEventHandler onBubbleColor = (s, e) => { if (!syncingUi) RefreshLiveBubblePreview(); };
-        Part<TextBox>("bubbleBgBox").TextChanged += onBubbleColor;
-        Part<TextBox>("bubbleBorderBox").TextChanged += onBubbleColor;
-        Part<TextBox>("bubbleTextBox").TextChanged += onBubbleColor;
         Part<Button>("saveBubbleBtn").Click += (s, e) => {
             var cur = state != null ? state["theme"] as Dictionary<string, object> : null;
+            Color g1 = BlendLight(editAccent, 0.88);
+            Color g2 = BlendLight(editAccent, 0.93);
+            Color g3 = BlendLight(ShiftHue(editAccent, 32), 0.89);
             var payload = new Dictionary<string, object> {
                 { "id", "custom" },
-                { "label", Str(cur, "label") == "" ? "自定义主题" : Str(cur, "label") },
-                { "accent", Str(cur, "accent") },
-                { "accent2", Str(cur, "accent2") },
-                { "grad1", Str(cur, "grad1") },
-                { "grad2", Str(cur, "grad2") },
-                { "grad3", Str(cur, "grad3") },
-                { "bubbleBg", Part<TextBox>("bubbleBgBox").Text.Trim() },
-                { "bubbleBorder", Part<TextBox>("bubbleBorderBox").Text.Trim() },
-                { "text", Part<TextBox>("bubbleTextBox").Text.Trim() },
+                { "label", "自定义配色" },
+                { "accent", ToHex(editAccent) },
+                { "accent2", ToHex(ShiftHue(editAccent, 28)) },
+                { "grad1", ToHex(g1) },
+                { "grad2", ToHex(g2) },
+                { "grad3", ToHex(g3) },
+                { "bubbleBg", ToHex(editBubbleBg) },
+                { "bubbleBorder", ToHex(editBubbleBorder) },
+                { "text", ToHex(editBubbleText) },
                 { "bubbleRadius", Math.Round(Part<Slider>("bubbleRadiusSlider").Value, 1) },
                 { "bubbleOpacity", Math.Round(Part<Slider>("bubbleOpacitySlider").Value / 100.0, 2) },
-                { "bubbleFontSize", Math.Round(Part<Slider>("bubbleFontSlider").Value, 1) },
+                { "bubbleFontSize", cur != null && cur.ContainsKey("bubbleFontSize") ? Convert.ToDouble(cur["bubbleFontSize"]) : 13.0 },
                 { "bubbleShadow", Part<CheckBox>("bubbleShadowChk").IsChecked == true },
             };
             RunAction("正在保存自定义气泡与主题...", new Dictionary<string, object> {
@@ -1049,19 +1058,38 @@ internal sealed class StudioApp {
             int cmLimit = Convert.ToInt32(data["customMotionLimit"]);
             Part<TextBlock>("statMotions").Text = IsUserEdition ? (cmCount + " / " + cmLimit) : (cmCount + " 个");
 
-            // 作品主题风格与图标预览
+            // 作品默认主题模板胶囊与图标预览
             themeItems.Clear();
-            var thBox = Part<ComboBox>("themeBox");
-            thBox.Items.Clear();
+            var presetWrap = Part<WrapPanel>("themePresetWrap");
+            presetWrap.Children.Clear();
             var curTheme = data.ContainsKey("theme") ? data["theme"] as Dictionary<string, object> : null;
             string curTid = Str(curTheme, "id");
-            int selThemeIdx = 0;
             foreach (Dictionary<string, object> th in ListObj(data, "themes")) {
-                if (Str(th, "id") == curTid) selThemeIdx = themeItems.Count;
                 themeItems.Add(th);
-                thBox.Items.Add(Str(th, "label"));
+                string tid = Str(th, "id");
+                string tLabel = Str(th, "label");
+                Color dotCol = TryParseHex(Str(th, "accent"), Color.FromRgb(200, 58, 119));
+                bool active = string.Equals(tid, curTid, StringComparison.OrdinalIgnoreCase);
+                var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                sp.Children.Add(new System.Windows.Shapes.Ellipse {
+                    Width = 10, Height = 10, Fill = new SolidColorBrush(dotCol), Margin = new Thickness(0, 0, 6, 0),
+                });
+                sp.Children.Add(new TextBlock { Text = tLabel, FontSize = 12 });
+                var btn = new Button {
+                    Content = sp,
+                    Padding = new Thickness(9, 4, 10, 4),
+                    Margin = new Thickness(0, 0, 6, 6),
+                    Background = new SolidColorBrush(active ? Color.FromRgb(245, 226, 238) : Color.FromRgb(247, 243, 249)),
+                    Foreground = new SolidColorBrush(active ? Color.FromRgb(166, 36, 98) : Color.FromRgb(95, 72, 105)),
+                };
+                string capturedId = tid;
+                btn.Click += (s, e) => {
+                    RunAction("正在切换预设主题...", new Dictionary<string, object> {
+                        { "action", "save_theme" }, { "product", currentProduct }, { "role", currentRole }, { "themeId", capturedId },
+                    }, res => { ApplyState(res); SetStatus("已切换主题模板（重启该桌宠生效）"); });
+                };
+                presetWrap.Children.Add(btn);
             }
-            if (themeItems.Count > 0) thBox.SelectedIndex = selThemeIdx;
             ApplyStudioThemePreview(curTheme);
             ShowIconPreview(Str(data, "iconPath"));
 
@@ -1459,59 +1487,300 @@ internal sealed class StudioApp {
     void ApplyStudioThemePreview(Dictionary<string, object> th) {
         if (th == null) return;
         try {
-            var conv = new BrushConverter();
-            Part<Border>("themeSwatch").Background = (Brush)conv.ConvertFromString(Str(th, "accent"));
             Part<TextBlock>("themeLabelText").Text = string.IsNullOrEmpty(Str(th, "label")) ? "自定义主题" : Str(th, "label");
-            var grad = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0.5, 1) };
-            grad.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(Str(th, "grad1")), 0));
-            grad.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(Str(th, "grad2")), 0.54));
-            grad.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(Str(th, "grad3")), 1));
-            Part<Border>("studioSidebarBg").Background = grad;
+            editAccent = TryParseHex(Str(th, "accent"), Color.FromRgb(200, 58, 119));
+            editBubbleBg = TryParseHex(Str(th, "bubbleBg"), Color.FromRgb(255, 248, 251));
+            editBubbleBorder = TryParseHex(Str(th, "bubbleBorder"), Color.FromRgb(222, 171, 194));
+            editBubbleText = TryParseHex(Str(th, "text"), Color.FromRgb(94, 53, 78));
 
-            var pGrad = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
-            pGrad.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(Str(th, "grad1")), 0));
-            pGrad.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(Str(th, "grad2")), 0.54));
-            pGrad.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(Str(th, "grad3")), 1));
-            Part<Border>("bubblePreviewCanvas").Background = pGrad;
+            Color g1 = TryParseHex(Str(th, "grad1"), Color.FromRgb(255, 229, 239));
+            Color g2 = TryParseHex(Str(th, "grad2"), Color.FromRgb(246, 236, 250));
+            Color g3 = TryParseHex(Str(th, "grad3"), Color.FromRgb(233, 229, 255));
+            ApplyGradients(g1, g2, g3);
 
-            Part<TextBox>("bubbleBgBox").Text = Str(th, "bubbleBg");
-            Part<TextBox>("bubbleBorderBox").Text = Str(th, "bubbleBorder");
-            Part<TextBox>("bubbleTextBox").Text = Str(th, "text");
             Part<Slider>("bubbleRadiusSlider").Value = th.ContainsKey("bubbleRadius") ? Convert.ToDouble(th["bubbleRadius"]) : 14;
             Part<Slider>("bubbleOpacitySlider").Value = Math.Round((th.ContainsKey("bubbleOpacity") ? Convert.ToDouble(th["bubbleOpacity"]) : 0.96) * 100);
-            Part<Slider>("bubbleFontSlider").Value = th.ContainsKey("bubbleFontSize") ? Convert.ToDouble(th["bubbleFontSize"]) : 13;
             Part<CheckBox>("bubbleShadowChk").IsChecked = !th.ContainsKey("bubbleShadow") || Convert.ToBoolean(th["bubbleShadow"]);
 
             string title = Str(state, "userTitle");
-            string sample = (string.IsNullOrEmpty(title) ? "你" : title) + "，今天也由我陪着你呀！";
-            Part<TextBlock>("bubblePreviewText").Text = sample;
-            RefreshLiveBubblePreview();
+            Part<TextBlock>("bubblePreviewText").Text = (string.IsNullOrEmpty(title) ? "你" : title) + "，今天也由我陪着你呀！";
+            RefreshLiveBubblePreview(false);
         } catch (Exception) { }
     }
 
-    void RefreshLiveBubblePreview() {
+    void ApplyGradients(Color g1, Color g2, Color g3) {
+        var grad = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0.5, 1) };
+        grad.GradientStops.Add(new GradientStop(g1, 0));
+        grad.GradientStops.Add(new GradientStop(g2, 0.54));
+        grad.GradientStops.Add(new GradientStop(g3, 1));
+        Part<Border>("studioSidebarBg").Background = grad;
+
+        var pGrad = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+        pGrad.GradientStops.Add(new GradientStop(g1, 0));
+        pGrad.GradientStops.Add(new GradientStop(g2, 0.54));
+        pGrad.GradientStops.Add(new GradientStop(g3, 1));
+        Part<Border>("bubblePreviewCanvas").Background = pGrad;
+    }
+
+    void RefreshLiveBubblePreview(bool deriveGradientFromAccent = true) {
         try {
+            Part<System.Windows.Shapes.Ellipse>("swatchAccent").Fill = new SolidColorBrush(editAccent);
+            Part<System.Windows.Shapes.Ellipse>("swatchBubbleBg").Fill = new SolidColorBrush(editBubbleBg);
+            Part<System.Windows.Shapes.Ellipse>("swatchBubbleBorder").Fill = new SolidColorBrush(editBubbleBorder);
+            Part<System.Windows.Shapes.Ellipse>("swatchBubbleText").Fill = new SolidColorBrush(editBubbleText);
+            if (deriveGradientFromAccent) {
+                ApplyGradients(BlendLight(editAccent, 0.88), BlendLight(editAccent, 0.93), BlendLight(ShiftHue(editAccent, 32), 0.89));
+            }
             double rad = Math.Round(Part<Slider>("bubbleRadiusSlider").Value);
             double opPct = Math.Round(Part<Slider>("bubbleOpacitySlider").Value);
-            double fs = Math.Round(Part<Slider>("bubbleFontSlider").Value);
             bool shadow = Part<CheckBox>("bubbleShadowChk").IsChecked == true;
-            Part<TextBlock>("bubbleRadiusVal").Text = rad.ToString("0");
-            Part<TextBlock>("bubbleOpacityVal").Text = opPct.ToString("0") + "%";
-            Part<TextBlock>("bubbleFontVal").Text = fs.ToString("0");
-
             var box = Part<Border>("bubblePreviewBox");
             var tb = Part<TextBlock>("bubblePreviewText");
             box.CornerRadius = new CornerRadius(rad);
-            tb.FontSize = fs;
-
-            Color bg = TryParseHex(Part<TextBox>("bubbleBgBox").Text.Trim(), Color.FromRgb(255, 248, 251));
-            Color bd = TryParseHex(Part<TextBox>("bubbleBorderBox").Text.Trim(), Color.FromRgb(222, 171, 194));
-            Color fg = TryParseHex(Part<TextBox>("bubbleTextBox").Text.Trim(), Color.FromRgb(94, 53, 78));
-            box.Background = new SolidColorBrush(Color.FromArgb((byte)Math.Round(opPct / 100.0 * 255), bg.R, bg.G, bg.B));
-            box.BorderBrush = new SolidColorBrush(bd);
-            tb.Foreground = new SolidColorBrush(fg);
+            box.Background = new SolidColorBrush(Color.FromArgb((byte)Math.Round(opPct / 100.0 * 255), editBubbleBg.R, editBubbleBg.G, editBubbleBg.B));
+            box.BorderBrush = new SolidColorBrush(editBubbleBorder);
+            tb.Foreground = new SolidColorBrush(editBubbleText);
             box.Effect = shadow ? new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 10, ShadowDepth = 2, Opacity = 0.16, Color = Color.FromRgb(65, 42, 78) } : null;
         } catch (Exception) { }
+    }
+
+    // Windows 11 风格现代「编辑颜色」可视化取色器弹窗（二维彩虹色板 + 竖向亮度条 + HEX/RGB 联动 + 常用圆点色盘）
+    Color? OpenColorPickerDialog(string title, Color initial) {
+        double h, s, v;
+        RgbToHsv(initial, out h, out s, out v);
+        Color current = initial;
+        bool internalSync = false;
+
+        var dlg = new Window {
+            Title = title, Width = 540, SizeToContent = SizeToContent.Height,
+            WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = win,
+            FontFamily = new FontFamily("Microsoft YaHei UI"), FontSize = 13, Foreground = new SolidColorBrush(Color.FromRgb(57, 45, 75))
+        };
+
+        var root = new StackPanel { Margin = new Thickness(22, 18, 22, 18) };
+        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
+        var closeBtn = new Button { Content = "×", Padding = new Thickness(0), Width = 28, Height = 28, FontSize = 17 };
+        DockPanel.SetDock(closeBtn, Dock.Right);
+        closeBtn.Click += (o, e) => { dlg.DialogResult = false; dlg.Close(); };
+        head.Children.Add(closeBtn);
+        head.Children.Add(new TextBlock { Text = title, FontSize = 17, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
+        root.Children.Add(head);
+
+        // 上半区：二维彩虹色板 + 当前颜色预览柱 + 亮度滑轨 + HEX/RGB 输入
+        var topGrid = new Grid { Margin = new Thickness(0, 0, 0, 16) };
+        topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(240) });
+        topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+        topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
+        topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+        topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
+        topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
+        topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        // 1. 彩虹 HxS 二维色板（横轴色相 H，纵轴饱和度 S，顶部全饱和底部白）
+        const int specW = 240, specH = 192;
+        var specBmp = new WriteableBitmap(specW, specH, 96, 96, PixelFormats.Bgra32, null);
+        byte[] specPix = new byte[specW * specH * 4];
+        for (int py = 0; py < specH; py++) {
+            double sat = 1.0 - (double)py / (specH - 1);
+            for (int px = 0; px < specW; px++) {
+                double hue = 360.0 * px / (specW - 1);
+                Color c = HsvToRgb(hue, sat, 1.0);
+                int idx = (py * specW + px) * 4;
+                specPix[idx] = c.B; specPix[idx + 1] = c.G; specPix[idx + 2] = c.R; specPix[idx + 3] = 255;
+            }
+        }
+        specBmp.WritePixels(new Int32Rect(0, 0, specW, specH), specPix, specW * 4, 0);
+        specBmp.Freeze();
+
+        var specCanvas = new Canvas { Width = specW, Height = specH, Cursor = Cursors.Cross, ClipToBounds = true };
+        specCanvas.Children.Add(new Image { Source = specBmp, Width = specW, Height = specH });
+        var specDot = new System.Windows.Shapes.Ellipse {
+            Width = 14, Height = 14, Stroke = Brushes.White, StrokeThickness = 2.5,
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 4, ShadowDepth = 0, Opacity = 0.7 }
+        };
+        specCanvas.Children.Add(specDot);
+        var specWrap = new Border { CornerRadius = new CornerRadius(8), ClipToBounds = true, BorderBrush = new SolidColorBrush(Color.FromRgb(226, 214, 228)), BorderThickness = new Thickness(1), Child = specCanvas };
+        Grid.SetColumn(specWrap, 0);
+        topGrid.Children.Add(specWrap);
+
+        // 2. 当前选中颜色竖柱
+        var previewBar = new Border {
+            Height = specH, CornerRadius = new CornerRadius(7), Background = new SolidColorBrush(current),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(220, 208, 222)), BorderThickness = new Thickness(1)
+        };
+        Grid.SetColumn(previewBar, 2);
+        topGrid.Children.Add(previewBar);
+
+        // 3. 竖向明度滑轨（上亮下黑）
+        var valCanvas = new Canvas { Width = 22, Height = specH, Cursor = Cursors.Hand };
+        var valTrack = new Border { Width = 10, Height = specH, CornerRadius = new CornerRadius(5) };
+        Canvas.SetLeft(valTrack, 6);
+        valCanvas.Children.Add(valTrack);
+        var valThumb = new System.Windows.Shapes.Ellipse {
+            Width = 16, Height = 16, Fill = Brushes.White, Stroke = new SolidColorBrush(Color.FromRgb(65, 50, 80)), StrokeThickness = 2.5,
+        };
+        Canvas.SetLeft(valThumb, 3);
+        valCanvas.Children.Add(valThumb);
+        Grid.SetColumn(valCanvas, 4);
+        topGrid.Children.Add(valCanvas);
+
+        // 4. 右侧 HEX + R/G/B 输入栏
+        var inputs = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
+        var hexBox = new TextBox { Text = ToHex(current), Padding = new Thickness(9, 6, 9, 6), Margin = new Thickness(0, 0, 0, 10) };
+        var rBox = new TextBox { Width = 68, Padding = new Thickness(8, 5, 8, 5) };
+        var gBox = new TextBox { Width = 68, Padding = new Thickness(8, 5, 8, 5) };
+        var bBox = new TextBox { Width = 68, Padding = new Thickness(8, 5, 8, 5) };
+        inputs.Children.Add(hexBox);
+        Func<TextBox, string, DockPanel> rgbRow = (tb, lbl) => {
+            var dp = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            dp.Children.Add(tb);
+            dp.Children.Add(new TextBlock { Text = lbl, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), Foreground = new SolidColorBrush(Color.FromRgb(110, 92, 122)) });
+            return dp;
+        };
+        inputs.Children.Add(rgbRow(rBox, "红色"));
+        inputs.Children.Add(rgbRow(gBox, "绿色"));
+        inputs.Children.Add(rgbRow(bBox, "蓝色"));
+        Grid.SetColumn(inputs, 6);
+        topGrid.Children.Add(inputs);
+        root.Children.Add(topGrid);
+
+        Action syncVisuals = () => {
+            internalSync = true;
+            try {
+                current = HsvToRgb(h, s, v);
+                previewBar.Background = new SolidColorBrush(current);
+                Color pure = HsvToRgb(h, s, 1.0);
+                var vg = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+                vg.GradientStops.Add(new GradientStop(pure, 0));
+                vg.GradientStops.Add(new GradientStop(Colors.Black, 1));
+                valTrack.Background = vg;
+                Canvas.SetLeft(specDot, Math.Max(0, Math.Min(specW - 14, (h / 360.0) * specW - 7)));
+                Canvas.SetTop(specDot, Math.Max(0, Math.Min(specH - 14, (1.0 - s) * specH - 7)));
+                Canvas.SetTop(valThumb, Math.Max(0, Math.Min(specH - 16, (1.0 - v) * specH - 8)));
+                hexBox.Text = ToHex(current);
+                rBox.Text = current.R.ToString();
+                gBox.Text = current.G.ToString();
+                bBox.Text = current.B.ToString();
+            } finally { internalSync = false; }
+        };
+
+        bool draggingSpec = false;
+        Action<Point> pickSpec = pt => {
+            h = Math.Max(0, Math.Min(359.9, pt.X / specW * 360.0));
+            s = Math.Max(0, Math.Min(1.0, 1.0 - pt.Y / specH));
+            syncVisuals();
+        };
+        specCanvas.MouseLeftButtonDown += (o, e) => { draggingSpec = true; specCanvas.CaptureMouse(); pickSpec(e.GetPosition(specCanvas)); };
+        specCanvas.MouseMove += (o, e) => { if (draggingSpec) pickSpec(e.GetPosition(specCanvas)); };
+        specCanvas.MouseLeftButtonUp += (o, e) => { draggingSpec = false; specCanvas.ReleaseMouseCapture(); };
+
+        bool draggingVal = false;
+        Action<Point> pickVal = pt => {
+            v = Math.Max(0, Math.Min(1.0, 1.0 - pt.Y / specH));
+            syncVisuals();
+        };
+        valCanvas.MouseLeftButtonDown += (o, e) => { draggingVal = true; valCanvas.CaptureMouse(); pickVal(e.GetPosition(valCanvas)); };
+        valCanvas.MouseMove += (o, e) => { if (draggingVal) pickVal(e.GetPosition(valCanvas)); };
+        valCanvas.MouseLeftButtonUp += (o, e) => { draggingVal = false; valCanvas.ReleaseMouseCapture(); };
+
+        hexBox.TextChanged += (o, e) => {
+            if (internalSync) return;
+            string t = hexBox.Text.Trim();
+            if (t.Length == 7 && t.StartsWith("#")) {
+                try {
+                    Color c = (Color)ColorConverter.ConvertFromString(t);
+                    RgbToHsv(c, out h, out s, out v);
+                    syncVisuals();
+                } catch (Exception) { }
+            }
+        };
+        TextChangedEventHandler onRgbEdit = (o, e) => {
+            if (internalSync) return;
+            byte rr, gg, bb;
+            if (byte.TryParse(rBox.Text.Trim(), out rr) && byte.TryParse(gBox.Text.Trim(), out gg) && byte.TryParse(bBox.Text.Trim(), out bb)) {
+                RgbToHsv(Color.FromRgb(rr, gg, bb), out h, out s, out v);
+                syncVisuals();
+            }
+        };
+        rBox.TextChanged += onRgbEdit; gBox.TextChanged += onRgbEdit; bBox.TextChanged += onRgbEdit;
+
+        // 下半区：基本颜色圆形色盘
+        root.Children.Add(new TextBlock { Text = "基本颜色", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) });
+        string[] swatches = {
+            "#FF9AA2","#FF5E7E","#C83A77","#9752B2","#6C5CE7","#3B82F6","#00B4D8","#258963","#52B788","#E9C46A","#F4A261","#E76F51",
+            "#FFE5EF","#FFF8FB","#FFF5E9","#E1F1FF","#EFE4FF","#E2F7EE","#F1F4FA","#FFFFFF","#CBD5E1","#64748B","#392D4B","#1A1F36",
+        };
+        var swGrid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 12, Margin = new Thickness(0, 0, 0, 14) };
+        foreach (string hex in swatches) {
+            Color c = TryParseHex(hex, Colors.White);
+            var ell = new System.Windows.Shapes.Ellipse {
+                Width = 22, Height = 22, Fill = new SolidColorBrush(c), Stroke = new SolidColorBrush(Color.FromRgb(205, 195, 210)), StrokeThickness = 1,
+                Margin = new Thickness(3), Cursor = Cursors.Hand, ToolTip = hex,
+            };
+            Color captured = c;
+            ell.MouseLeftButtonUp += (o, e) => { RgbToHsv(captured, out h, out s, out v); syncVisuals(); };
+            swGrid.Children.Add(ell);
+        }
+        root.Children.Add(swGrid);
+
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        var cancel = new Button { Content = "取消", Margin = new Thickness(0, 0, 8, 0) };
+        var ok = new Button { Content = "确定", Style = (Style)win.FindResource("PrimaryBtn") };
+        cancel.Click += (o, e) => { dlg.DialogResult = false; dlg.Close(); };
+        ok.Click += (o, e) => { dlg.DialogResult = true; dlg.Close(); };
+        btns.Children.Add(cancel); btns.Children.Add(ok);
+        root.Children.Add(btns);
+
+        dlg.Content = new Border {
+            Margin = new Thickness(12), CornerRadius = new CornerRadius(18), Background = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.FromRgb(229, 214, 229)), BorderThickness = new Thickness(1), Child = root,
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 20, ShadowDepth = 3, Opacity = 0.28 }
+        };
+        syncVisuals();
+        return dlg.ShowDialog() == true ? (Color?)current : null;
+    }
+
+    static string ToHex(Color c) { return string.Format("#{0:X2}{1:X2}{2:X2}", c.R, c.G, c.B); }
+
+    static Color BlendLight(Color c, double whiteRatio) {
+        byte r = (byte)Math.Round(c.R * (1 - whiteRatio) + 255 * whiteRatio);
+        byte g = (byte)Math.Round(c.G * (1 - whiteRatio) + 255 * whiteRatio);
+        byte b = (byte)Math.Round(c.B * (1 - whiteRatio) + 255 * whiteRatio);
+        return Color.FromRgb(r, g, b);
+    }
+
+    static Color ShiftHue(Color c, double deltaDeg) {
+        double h, s, v;
+        RgbToHsv(c, out h, out s, out v);
+        return HsvToRgb((h + deltaDeg + 360) % 360, s, v);
+    }
+
+    static void RgbToHsv(Color c, out double h, out double s, out double v) {
+        double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0;
+        double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b));
+        double d = max - min;
+        v = max;
+        s = max <= 0 ? 0 : d / max;
+        if (d <= 0) h = 0;
+        else if (max == r) h = 60 * (((g - b) / d) % 6);
+        else if (max == g) h = 60 * (((b - r) / d) + 2);
+        else h = 60 * (((r - g) / d) + 4);
+        if (h < 0) h += 360;
+    }
+
+    static Color HsvToRgb(double h, double s, double v) {
+        double c = v * s;
+        double x = c * (1 - Math.Abs((h / 60.0) % 2 - 1));
+        double m = v - c;
+        double r = 0, g = 0, b = 0;
+        if (h < 60) { r = c; g = x; }
+        else if (h < 120) { r = x; g = c; }
+        else if (h < 180) { g = c; b = x; }
+        else if (h < 240) { g = x; b = c; }
+        else if (h < 300) { r = x; b = c; }
+        else { r = c; b = x; }
+        return Color.FromRgb((byte)Math.Round((r + m) * 255), (byte)Math.Round((g + m) * 255), (byte)Math.Round((b + m) * 255));
     }
 
     static Color TryParseHex(string hex, Color fallback) {
