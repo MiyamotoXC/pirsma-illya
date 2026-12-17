@@ -222,32 +222,23 @@ def run_workflow(
                                  seconds=round(time.monotonic() - t, 2), detail=str(exc))
         _save_state(role, state)
 
-    # Stage 4: Dialogue & Voice Pack
+    # Stage 4: 基础日常与 22 条开场/告别/节日问候语音包（写入本作品独立素材库）
     if not stage_done("voice"):
+        import voice_templates
         t = time.monotonic()
-        lines, text_provider = _generate_dialogue_lines(name, work, persona, tier, allow_fallback=allow_fallback)
-        added = 0
-        if voice_ref:
-            ref_path = Path(voice_ref).resolve()
-            if not ref_path.is_file():
-                raise FileNotFoundError(ref_path)
-            voice_provider = caps["routes"]["tts"]
-            for sc, zh, jp in lines:
-                api.synth(role, str(ref_path), jp, zh, scene=sc, ref_text=voice_ref_text, backend="qwen-local")
-                added += 1
-        else:
-            voice_provider = "placeholder-chime"
-            with tempfile.TemporaryDirectory() as td:
-                for idx, (sc, zh, jp) in enumerate(lines):
-                    wav_path = Path(td) / f"{sc}.wav"
-                    _make_placeholder_wav(wav_path, freq=520.0 + idx * 45.0)
-                    lib.add_voice(role, wav_path, zh, scene=sc, japanese=jp, origin="占位提示音")
-                    added += 1
+        pack = voice_templates.generate_base_voice_pack(
+            role=role,
+            name=name,
+            persona=persona,
+            voice_ref=voice_ref,
+            ref_text=voice_ref_text,
+            use_api=(tier == "paid" and caps["paid_ready"]),
+        )
         stages["voice"] = dict(
             status="done",
-            provider=f"{text_provider}+{voice_provider}",
+            provider=f"{pack['textSource']}+{pack['archetype']}",
             seconds=round(time.monotonic() - t, 2),
-            detail=f"{added} lines ({voice_provider})",
+            detail=f"{pack['coreCount']} core + {pack['greetingCount']} greetings",
         )
         _save_state(role, state)
 

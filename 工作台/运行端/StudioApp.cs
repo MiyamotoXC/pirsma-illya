@@ -108,8 +108,9 @@ internal sealed class StudioApp {
             Part<Border>("imgVipTag").Visibility = Visibility.Visible;
             Part<TextBlock>("imgSearchHint").Text = "VIP 可按描述智能搜图并下载（最多 99 张）。";
             Part<TextBlock>("imgSearchHint").Visibility = Visibility.Visible;
-            Part<TextBlock>("audioVipHint").Text = "按描述自动搜索音源为 VIP 功能，免费版请直接上传本地音频。";
+            Part<TextBlock>("audioVipHint").Text = "按描述自动搜索音源与额外定制台词为 VIP 功能，基础问候与节日台词已免费自带。";
             Part<TextBlock>("audioVipHint").Visibility = Visibility.Visible;
+            Part<Border>("customVoiceVipTag").Visibility = Visibility.Visible;
             Part<Border>("motionQuotaPill").Visibility = Visibility.Visible;
         } else {
             Part<TextBlock>("editionText").Text = "开发版 · 本地";
@@ -331,6 +332,20 @@ internal sealed class StudioApp {
             RunAction("正在生成日语台词...", new Dictionary<string, object> {
                 { "action", "translate_line" }, { "product", currentProduct }, { "subtitle", sub },
             }, res => { Part<TextBox>("japaneseBox").Text = Str(res, "japanese"); SetStatus("日语台词已生成"); });
+        };
+        Part<Button>("basePackBtn").Click += (s, e) => {
+            RunAction("正在生成标准基础问候与节日语音包...", new Dictionary<string, object> {
+                { "action", "generate_base_pack" },
+                { "product", currentProduct },
+                { "role", currentRole },
+                { "name", Part<TextBox>("charNameBox").Text.Trim() },
+                { "persona", Part<TextBox>("charPersonaBox").Text.Trim() },
+                { "audio", Part<TextBox>("refAudioBox").Text.Trim() },
+            }, res => {
+                ApplyState(res["state"] as Dictionary<string, object>);
+                var pk = res["pack"] as Dictionary<string, object>;
+                SetStatus("已生成基础语音包（日常 " + pk["coreCount"] + " 条 + 问候/告别/节日 " + pk["greetingCount"] + " 条）");
+            });
         };
         Part<Button>("importVoiceBtn").Click += (s, e) => {
             RunAction("正在导入音频...", new Dictionary<string, object> {
@@ -807,7 +822,8 @@ internal sealed class StudioApp {
             Part<TextBlock>("statProduct").Text = currentProduct;
             Part<TextBlock>("statArt").Text = string.IsNullOrEmpty(artPath) ? "未设置" : "已就绪";
             var linesArr = ListObj(data, "lines");
-            Part<TextBlock>("statLines").Text = linesArr.Count + " 条";
+            int greetCnt = data.ContainsKey("greetingCount") ? Convert.ToInt32(data["greetingCount"]) : 0;
+            Part<TextBlock>("statLines").Text = greetCnt > 0 ? (linesArr.Count + " + " + greetCnt + " 问候") : (linesArr.Count + " 条");
             int cmCount = Convert.ToInt32(data["customMotionCount"]);
             int cmLimit = Convert.ToInt32(data["customMotionLimit"]);
             Part<TextBlock>("statMotions").Text = IsUserEdition ? (cmCount + " / " + cmLimit) : (cmCount + " 个");

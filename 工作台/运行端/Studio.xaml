@@ -298,7 +298,12 @@
 
        <Border Style="{StaticResource Card}">
         <StackPanel>
-         <TextBlock Text="自定义台词合成" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10"/>
+         <DockPanel Margin="0,0,0,10">
+          <Border x:Name="customVoiceVipTag" DockPanel.Dock="Right" CornerRadius="8" Background="#FFF3DF" Padding="8,2" Visibility="Collapsed">
+           <TextBlock Text="额外定制 · VIP" FontSize="11" FontWeight="Bold" Foreground="#B96D09"/>
+          </Border>
+          <TextBlock Text="基础问候包与额外定制台词" FontSize="16" FontWeight="SemiBold"/>
+         </DockPanel>
          <Grid Margin="0,0,0,8">
           <Grid.ColumnDefinitions><ColumnDefinition Width="72"/><ColumnDefinition/></Grid.ColumnDefinitions>
           <TextBlock Text="中文字幕" VerticalAlignment="Center"/>
@@ -322,7 +327,8 @@
           <TextBox Grid.Column="5" x:Name="toneNoteBox"/>
          </Grid>
          <StackPanel Orientation="Horizontal">
-          <Button x:Name="synthVoiceBtn" Style="{StaticResource PrimaryBtn}" Content="合成台词语音" Margin="0,0,8,0"/>
+          <Button x:Name="basePackBtn" Content="生成基础问候包" Margin="0,0,8,0"/>
+          <Button x:Name="synthVoiceBtn" Style="{StaticResource PrimaryBtn}" Content="合成定制台词" Margin="0,0,8,0"/>
           <Button x:Name="importVoiceBtn" Content="直接导入音频"/>
          </StackPanel>
         </StackPanel>

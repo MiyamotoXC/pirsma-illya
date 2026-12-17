@@ -80,6 +80,7 @@ def create_product(name):
         write(assets / "组合画面/阵容.json", {})
         write(assets / "日语原声/catalog.json", {"characters":[]})
         write(assets / "日语原声/team.json", {})
+        write(assets / "日语原声/开场与告别/lines.json", {})
         write(stage / "角色包/active.json", {})
         (stage / "制作草稿").mkdir()
         (stage / "场景").mkdir()

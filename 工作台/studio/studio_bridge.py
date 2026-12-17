@@ -13,6 +13,7 @@ import online
 import pipeline
 import planner
 import providers as api
+import voice_templates
 
 ROLE_CN = {"illya": "伊莉雅", "kuro": "小黑", "miyu": "美游"}
 
@@ -97,6 +98,8 @@ def _get_state(role=""):
 
     motions = motion_designer.list_motions_zh()
     custom_count = sum(1 for m in motions if m["is_custom"])
+    greet_index = lib.ROOT / "日语原声" / "开场与告别" / "lines.json"
+    greet_bank = lib.read(greet_index).get(rid, {}) if greet_index.is_file() else {}
     cfg = online.settings()
     st = online.status()
 
@@ -121,6 +124,7 @@ def _get_state(role=""):
         published=bool(lib.read(lib.PACKS / "active.json")) if (lib.PACKS / "active.json").is_file() else False,
         images=images,
         lines=lines,
+        greetingCount=len(greet_bank),
         refAudio=ref_audio,
         emotions=["自动判断"] + list(emo.PROFILES.keys()),
         basicMotions=[zh for _, zh in motion_designer.BASIC_MOTION_LABELS],
@@ -219,15 +223,14 @@ def handle(req):
             d = lib.draft(role)
         if not d.get("model"):
             lib.auto_rig(role)
-        if not lib.draft(role).get("lines"):
-            with tempfile.TemporaryDirectory() as td:
-                for idx, (sc, zh, jp) in enumerate((
-                    ("startup", f"你好呀，我是{name}！", "こんにちは！"),
-                    ("tap", f"嗯？找{name}有什么事吗？", "ん？何か用かな？"),
-                )):
-                    wav = Path(td) / f"{sc}.wav"
-                    pipeline._make_placeholder_wav(wav, freq=520.0 + idx * 60.0)
-                    lib.add_voice(role, wav, zh, scene=sc, japanese=jp, origin="默认提示音")
+        # 自动补齐本作品独立的基础日常与 22 条开场/告别/节日问候包
+        greet_index = lib.ROOT / "日语原声" / "开场与告别" / "lines.json"
+        has_greetings = greet_index.is_file() and bool(lib.read(greet_index).get(role))
+        if not lib.draft(role).get("lines") or not has_greetings:
+            voice_templates.generate_base_voice_pack(
+                role=role, name=name, persona=persona,
+                use_api=(tier == "paid"), overwrite_greetings=not has_greetings,
+            )
         version = lib.publish(role)
         return dict(version=version, exePath=str(lib.BASE / "桌宠.exe"), state=_get_state(role))
 
@@ -272,7 +275,26 @@ def handle(req):
         jp = api.translate(str(req.get("subtitle", "")).strip())
         return dict(japanese=jp)
 
+    if action == "generate_base_pack":
+        d = lib.draft(role)
+        name = str(req.get("name", "")).strip() or d.get("name") or role
+        persona = str(req.get("persona", "")).strip() or d.get("persona", "")
+        ref_audio = str(req.get("audio", "")).strip()
+        pack = voice_templates.generate_base_voice_pack(
+            role=role,
+            name=name,
+            persona=persona,
+            voice_ref=ref_audio if ref_audio and Path(ref_audio).is_file() else "",
+            use_api=online.status().get("enabled"),
+            overwrite_greetings=True,
+        )
+        return dict(pack=pack, state=_get_state(role))
+
     if action == "upload_voice":
+        if not lib.is_dev_mode() and not online.status().get("enabled"):
+            d = lib.draft(role)
+            if any(l.get("isBase") for l in d.get("lines", [])):
+                raise ValueError("额外定制台词为 VIP 功能，基础问候与互动台词已免费内置。")
         emo_val = str(req.get("emotion", "")).strip()
         emotions = [emo_val] if emo_val and emo_val != "自动判断" else None
         lib.add_voice(
@@ -287,6 +309,10 @@ def handle(req):
         return _get_state(role)
 
     if action == "synth_voice":
+        if not lib.is_dev_mode() and not online.status().get("enabled"):
+            d = lib.draft(role)
+            if any(l.get("isBase") for l in d.get("lines", [])):
+                raise ValueError("额外定制台词合成为 VIP 功能，基础问候与互动台词已免费内置。")
         emo_val = str(req.get("emotion", "")).strip()
         emo_override = "" if emo_val == "自动判断" else emo_val
         backend = "gsv-local" if api.preferred_gsv(role) else "qwen-local"
