@@ -79,7 +79,10 @@ THEMES = [
     dict(id="amber", label="绯红琥珀", accent="#C8552E", accent2="#D98324", grad1="#FFF0E2", grad2="#FFF6EE", grad3="#FDE9E2", bubbleBg="#FFF9F5", bubbleBorder="#E7BFB0", text="#5E3022"),
 ]
 
-BASIC_MOTION_IDS_DEFAULT = {"walk", "wave", "sit", "sideLay"}
+BASIC_MOTION_IDS_DEFAULT = {
+    "walk", "wave", "sit", "sideLay",
+    "hop", "bow", "nod", "shake", "stretch", "sleep", "cheer",
+}
 
 
 def get_theme():
@@ -154,7 +157,7 @@ def create_product(name):
         write(stage / "角色包/active.json", {})
         (stage / "制作草稿").mkdir()
         (stage / "场景").mkdir()
-        # 新建自定义作品默认仅带通用基础动作（走动、挥手、坐立、躺下 + 默认站立），不混入魔伊专属特殊动作
+        # 新建自定义作品默认仅带 12 个通用基础动作（含默认站立），不混入魔伊专属特殊动作
         base_motions = [m for m in read(STUDIO / "motions.json") if m.get("id") in BASIC_MOTION_IDS_DEFAULT]
         write(stage / "场景/motions.json", base_motions)
         write(stage / "场景/theme.json", THEMES[0])
@@ -316,6 +319,95 @@ def rate_voice(role, line_id, rating, review_note="", tone_note=None, emotion=No
         return target
 
 
+def delete_pictures(files):
+    """批量从本作品素材库删除指定图片，并同步清理草稿中失效的引用。"""
+    targets = {str(f).replace("\\", "/").strip() for f in (files or []) if str(f).strip()}
+    if not targets:
+        return dict(removed=0)
+    removed = 0
+    with lock():
+        rows = read(INDEX) if INDEX.is_file() else []
+        kept = []
+        for row in rows:
+            rel = str(row.get("file", "")).replace("\\", "/")
+            if rel in targets:
+                removed += 1
+                try:
+                    p = inside(ROOT, rel)
+                    if p.is_file():
+                        p.unlink()
+                except Exception:
+                    pass
+            else:
+                kept.append(row)
+        write(INDEX, kept)
+        # 清理本作品草稿中指向已删图片的字段
+        if DRAFTS.is_dir():
+            for dp in DRAFTS.glob("*.json"):
+                if dp.name.endswith((".plan.json", ".workflow.json", ".reviews.json", ".采集.json")):
+                    continue
+                d = read(dp)
+                if isinstance(d, dict) and str(d.get("image", "")).replace("\\", "/") in targets:
+                    d["image"] = ""
+                    d["model"] = ""
+                    d["chibiReady"] = False
+                    write(dp, d)
+    return dict(removed=removed)
+
+
+def delete_voices(role, line_ids):
+    """批量删除指定角色的台词记录，并安全移除不再被引用的音频文件。"""
+    targets = {str(i).strip() for i in (line_ids or []) if str(i).strip()}
+    if not targets:
+        return dict(removed=0)
+    removed = 0
+    with lock():
+        d = draft(role)
+        kept = []
+        removed_audios = []
+        for line in d.get("lines", []):
+            if line.get("id") in targets:
+                removed += 1
+                if line.get("audio"):
+                    removed_audios.append(str(line["audio"]))
+            else:
+                kept.append(line)
+        d["lines"] = kept
+        write(draft_file(role), d)
+
+        # 仅删除本作品剩余台词中不再引用的音频文件
+        still_used = {str(l.get("audio", "")) for l in kept if l.get("audio")}
+        if DRAFTS.is_dir():
+            for dp in DRAFTS.glob("*.json"):
+                if dp == draft_file(role) or dp.name.endswith((".plan.json", ".workflow.json", ".reviews.json", ".采集.json")):
+                    continue
+                other = read(dp)
+                if isinstance(other, dict):
+                    for ol in other.get("lines", []):
+                        if ol.get("audio"):
+                            still_used.add(str(ol["audio"]))
+        for rel in set(removed_audios):
+            if rel not in still_used:
+                try:
+                    p = inside(ROOT, rel)
+                    if p.is_file():
+                        p.unlink()
+                except Exception:
+                    pass
+
+        reviews_path = DRAFTS / (role_id(role) + ".reviews.json")
+        if reviews_path.is_file():
+            reviews = read(reviews_path)
+            changed = False
+            for tid in targets:
+                if tid in reviews:
+                    reviews.pop(tid, None)
+                    changed = True
+            if changed:
+                write(reviews_path, reviews)
+    return dict(removed=removed)
+
+
 def update_voice_line(role, line_id, text=None, japanese=None, scene=None, emotion=None, tone_note=None):
     """Edit subtitle, Japanese text, trigger scene, emotion, and tone note of an existing voice line."""
     with lock():
@@ -353,7 +445,7 @@ def extract_portrait(role, image, box=None, outline=None):
             env=dict(os.environ, PYTHONIOENCODING="utf8"), timeout=60
         )
         if result.returncode:
-            raise ValueError(result.stderr.strip().splitlines()[-1] if result.stderr else "抠图失败")
+            raise ValueError(result.stderr.strip().splitlines()[-1] if result.stderr else "提取角色形象失败")
         return import_picture(output, [draft(role)["name"]], "提取立绘", title="从选区提取的透明立绘", original=image)
 
 

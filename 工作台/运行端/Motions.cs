@@ -102,7 +102,7 @@ internal partial class Pet {
                 var overrides=serializer.Deserialize<PetMotion[]>(File.ReadAllText(custom));
                 var seen=new HashSet<string>();
                 foreach(var motion in overrides){
-                    if(!motions.ContainsKey(motion.id) || !seen.Add(motion.id) ||
+                    if(string.IsNullOrWhiteSpace(motion.id) || !seen.Add(motion.id) ||
                        !(motion.seconds>=.3 && motion.seconds<=30) || motion.tracks==null)
                         throw new InvalidDataException("Invalid motion");
                     foreach(var points in motion.tracks.Values){
@@ -115,7 +115,8 @@ internal partial class Pet {
                         }
                     }
                 }
-                if(seen.Count==motions.Count){
+                if(seen.Count>0){
+                    motions.Clear();
                     foreach(var motion in overrides)motions[motion.id]=motion;
                     motionFile=custom;
                 }

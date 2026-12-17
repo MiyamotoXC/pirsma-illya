@@ -30,6 +30,23 @@
    <Setter Property="Background" Value="{StaticResource gold}"/><Setter Property="Foreground" Value="White"/>
    <Setter Property="FontWeight" Value="SemiBold"/>
   </Style>
+  <Style x:Key="GhostDangerBtn" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Background" Value="#FDF0F3"/><Setter Property="Foreground" Value="#B93855"/>
+   <Setter Property="Padding" Value="10,5"/><Setter Property="FontSize" Value="12"/>
+  </Style>
+  <Style x:Key="AssetItem" TargetType="ListBoxItem">
+   <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <Setter Property="Margin" Value="0,1"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+    <Border x:Name="itemBg" CornerRadius="8" Padding="9,6" Background="Transparent">
+     <ContentPresenter VerticalAlignment="Center"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="itemBg" Property="Background" Value="#F9EEF6"/></Trigger>
+     <Trigger Property="IsSelected" Value="True"><Setter TargetName="itemBg" Property="Background" Value="#F3DCEB"/><Setter Property="Foreground" Value="#8F2256"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style TargetType="TextBox">
    <Setter Property="Background" Value="White"/><Setter Property="Foreground" Value="#392D4B"/>
    <Setter Property="BorderBrush" Value="#E6D7E5"/><Setter Property="BorderThickness" Value="1"/>
@@ -273,26 +290,100 @@
       <!-- 页面 1：形象 -->
       <StackPanel x:Name="pageArt" Visibility="Collapsed">
        <Border Style="{StaticResource Card}">
-        <Grid>
-         <Grid.ColumnDefinitions><ColumnDefinition Width="176"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-         <Border Width="156" Height="194" CornerRadius="14" Background="#FBF5FA" BorderBrush="#EFE2EE" BorderThickness="1" HorizontalAlignment="Left">
+        <StackPanel>
+         <!-- 顶部全宽三步流程条：1 上传图片 › 2 提取形象（含转为 Q 版开关） › 3 设定桌宠形象 -->
+         <Border CornerRadius="13" Background="#FBF6FB" BorderBrush="#EFE3F0" BorderThickness="1" Padding="12,9" Margin="0,0,0,14">
           <Grid>
-           <TextBlock x:Name="artEmptyText" Text="预览" Foreground="#A58FA4" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-           <Image x:Name="artPreview" Stretch="Uniform" Margin="8"/>
+           <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+           </Grid.ColumnDefinitions>
+
+           <!-- 第一步：上传图片 -->
+           <Button x:Name="uploadArtBtn" Grid.Column="0" Padding="14,7" FontSize="13">
+            <StackPanel Orientation="Horizontal">
+             <Border Width="18" Height="18" CornerRadius="9" Background="#E6D2E6" Margin="0,0,7,0">
+              <TextBlock Text="1" FontSize="11" FontWeight="Bold" Foreground="#7A3E73" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+             </Border>
+             <TextBlock Text="上传图片" VerticalAlignment="Center"/>
+            </StackPanel>
+           </Button>
+
+           <TextBlock Grid.Column="1" Text="›" FontSize="18" FontWeight="Bold" Foreground="#CBB4CD" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+
+           <!-- 第二步：提取形象 + 内嵌转为 Q 版开关 -->
+           <Border Grid.Column="2" CornerRadius="11" Background="White" BorderBrush="#E7D6E7" BorderThickness="1" Padding="4,3,12,3">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+             <Button x:Name="extractArtBtn" Padding="11,5" FontSize="13" Background="#F6ECF7">
+              <StackPanel Orientation="Horizontal">
+               <Border Width="18" Height="18" CornerRadius="9" Background="#E6D2E6" Margin="0,0,7,0">
+                <TextBlock Text="2" FontSize="11" FontWeight="Bold" Foreground="#7A3E73" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+               </Border>
+               <TextBlock Text="提取形象" VerticalAlignment="Center"/>
+              </StackPanel>
+             </Button>
+             <Border Width="1" Height="18" Background="#ECE0EE" Margin="10,0"/>
+             <CheckBox x:Name="chibiToggle" Content="转为 Q 版" IsChecked="True" FontSize="13" Foreground="#5C3C62"/>
+            </StackPanel>
+           </Border>
+
+           <TextBlock Grid.Column="3" Text="›" FontSize="18" FontWeight="Bold" Foreground="#CBB4CD" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+
+           <!-- 第三步：设定桌宠形象（需保存确认） -->
+           <Button x:Name="applyArtBtn" Grid.Column="4" Style="{StaticResource PrimaryBtn}" Padding="15,7" FontSize="13">
+            <StackPanel Orientation="Horizontal">
+             <Border Width="18" Height="18" CornerRadius="9" Background="#40FFFFFF" Margin="0,0,7,0">
+              <TextBlock Text="3" FontSize="11" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+             </Border>
+             <TextBlock Text="设定桌宠形象" VerticalAlignment="Center"/>
+            </StackPanel>
+           </Button>
           </Grid>
          </Border>
-         <StackPanel Grid.Column="1" VerticalAlignment="Top">
-          <TextBlock Text="本地形象素材" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10"/>
-          <WrapPanel Margin="0,0,0,10">
-           <Button x:Name="uploadArtBtn" Style="{StaticResource PrimaryBtn}" Content="上传形象" Margin="0,0,8,8"/>
-           <Button x:Name="chibiArtBtn" Style="{StaticResource PrimaryBtn}" Content="转为 Q 版形象" Margin="0,0,8,8"/>
-           <Button x:Name="setArtBtn" Content="设为当前形象" Margin="0,0,8,8"/>
-           <Button x:Name="extractArtBtn" Content="智能提取形象" Margin="0,0,8,8"/>
-           <Button x:Name="viewArtBtn" Content="查看原图" Margin="0,0,0,8"/>
-          </WrapPanel>
-          <ListBox x:Name="imageList" Height="118" BorderBrush="#EBE3F0" BorderThickness="1" Background="#FCFAFE" Padding="4"/>
-         </StackPanel>
-        </Grid>
+
+         <!-- 下方左右分栏：左侧预览舞台 + 右侧多选素材库 -->
+         <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="210"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <StackPanel HorizontalAlignment="Left" Width="196">
+           <Border Width="196" Height="236" CornerRadius="16" Background="#FAF4FA" BorderBrush="#EBDCEB" BorderThickness="1">
+            <Grid>
+             <TextBlock x:Name="artEmptyText" Text="选择或上传图片" Foreground="#A58FA4" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+             <Image x:Name="artPreview" Stretch="Uniform" Margin="10"/>
+             <Border x:Name="artStageBadge" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8" CornerRadius="8" Background="#EFE6F2" Padding="8,3" Visibility="Collapsed">
+              <TextBlock x:Name="artStageText" Text="原图" FontSize="11" FontWeight="SemiBold" Foreground="#6D4B74"/>
+             </Border>
+            </Grid>
+           </Border>
+           <Grid Margin="0,10,0,0">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Button x:Name="resetArtBtn" Grid.Column="0" Content="重置原图" Padding="8,6" FontSize="12" IsEnabled="False"/>
+            <Button x:Name="viewArtBtn" Grid.Column="2" Content="查看大图" Padding="8,6" FontSize="12"/>
+           </Grid>
+          </StackPanel>
+
+          <StackPanel Grid.Column="1" VerticalAlignment="Top">
+           <DockPanel Margin="2,0,0,8">
+            <Button x:Name="delImgBtn" DockPanel.Dock="Right" Style="{StaticResource GhostDangerBtn}" Content="删除所选"/>
+            <TextBlock DockPanel.Dock="Right" Text="支持多选 · 右键或 Del 删除" FontSize="11" Foreground="#9B86A2" VerticalAlignment="Center" Margin="0,0,10,0"/>
+            <TextBlock Text="本地素材库" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+           </DockPanel>
+           <ListBox x:Name="imageList" Height="240" SelectionMode="Extended" VirtualizingPanel.IsVirtualizing="False" ItemContainerStyle="{StaticResource AssetItem}"
+                    BorderBrush="#EBE3F0" BorderThickness="1" Background="#FCFAFE" Padding="4" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ContextMenu>
+             <ContextMenu>
+              <MenuItem x:Name="imgCtxPreview" Header="在左侧预览"/>
+              <MenuItem x:Name="imgCtxView" Header="查看大图"/>
+              <Separator/>
+              <MenuItem x:Name="imgCtxDelete" Header="删除所选图片 (Del)"/>
+             </ContextMenu>
+            </ListBox.ContextMenu>
+           </ListBox>
+          </StackPanel>
+         </Grid>
+        </StackPanel>
        </Border>
 
        <Border Style="{StaticResource Card}">
@@ -371,11 +462,22 @@
 
        <Border Style="{StaticResource Card}">
         <StackPanel>
-         <TextBlock Text="已有台词试听与评价" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10"/>
-         <DockPanel Margin="0,0,0,10">
-          <Button x:Name="playVoiceBtn" DockPanel.Dock="Right" Content="试听" Margin="8,0,0,0" Width="76"/>
-          <ComboBox x:Name="voiceDropBox"/>
+         <DockPanel Margin="0,0,0,8">
+          <Button x:Name="delVoiceBtn" DockPanel.Dock="Right" Style="{StaticResource GhostDangerBtn}" Content="删除所选" Margin="8,0,0,0"/>
+          <Button x:Name="playVoiceBtn" DockPanel.Dock="Right" Content="试听" Padding="12,5" FontSize="13"/>
+          <TextBlock DockPanel.Dock="Right" Text="支持多选 · 右键或 Del 删除" FontSize="11" Foreground="#9B86A2" VerticalAlignment="Center" Margin="0,0,10,0"/>
+          <TextBlock Text="已有台词试听与评价" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
          </DockPanel>
+         <ListBox x:Name="voiceListBox" Height="138" SelectionMode="Extended" VirtualizingPanel.IsVirtualizing="False" ItemContainerStyle="{StaticResource AssetItem}"
+                  BorderBrush="#EBE3F0" BorderThickness="1" Background="#FCFAFE" Padding="4" Margin="0,0,0,10" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+          <ListBox.ContextMenu>
+           <ContextMenu>
+            <MenuItem x:Name="voiceCtxPlay" Header="试听此台词"/>
+            <Separator/>
+            <MenuItem x:Name="voiceCtxDelete" Header="删除所选台词 (Del)"/>
+           </ContextMenu>
+          </ListBox.ContextMenu>
+         </ListBox>
          <DockPanel>
           <Button x:Name="saveRateBtn" DockPanel.Dock="Right" Style="{StaticResource PrimaryBtn}" Content="保存评价" Margin="8,0,0,0"/>
           <ComboBox x:Name="ratingBox" DockPanel.Dock="Left" Width="92" Margin="0,0,8,0"/>
@@ -405,7 +507,7 @@
          <DockPanel Margin="0,0,0,12">
           <Button x:Name="genMotionBtn" DockPanel.Dock="Right" Style="{StaticResource PrimaryBtn}" Content="生成动作" Margin="8,0,0,0"/>
           <CheckBox x:Name="motionLoopChk" DockPanel.Dock="Right" Content="循环" Margin="10,0,0,0"/>
-          <TextBox x:Name="motionSecBox" DockPanel.Dock="Right" Width="58" Text="2.0" TextAlignment="Center" Margin="6,0,0,0" ToolTip="动作时长（秒）"/>
+          <TextBox x:Name="motionSecBox" DockPanel.Dock="Right" Width="68" Padding="6,7" Text="2.0" TextAlignment="Center" Margin="6,0,0,0" ToolTip="动作时长（秒）"/>
           <TextBlock DockPanel.Dock="Right" Text="时长(秒)" VerticalAlignment="Center" Foreground="#7A6582" Margin="10,0,0,0"/>
           <TextBox x:Name="motionDescBox"/>
          </DockPanel>

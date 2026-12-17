@@ -258,7 +258,7 @@ def handle(req):
     if action == "upload_images":
         files = req.get("files") or []
         name = str(req.get("name", "")).strip() or role
-        auto_extract = bool(req.get("autoExtract", True))
+        auto_extract = bool(req.get("autoExtract", False))
         added = []
         for f in files:
             rel = lib.import_picture(Path(f), [name])
@@ -267,27 +267,47 @@ def handle(req):
                 if not pipeline._has_transparency(full):
                     rel = lib.extract_portrait(role, rel)
             added.append(rel)
-        if added and not lib.draft(role).get("image"):
-            lib.update(role, image=added[0], model="")
-        return dict(added=added, state=_get_state(role))
+        first_path = str(lib.inside(lib.ROOT, added[0])) if added else ""
+        return dict(added=added, firstFile=added[0] if added else "", firstPath=first_path, state=_get_state(role))
 
     if action == "set_portrait":
         rel = str(req.get("file", "")).strip()
-        lib.update(role, image=rel, model="")
+        if not rel:
+            raise ValueError("请先选择要设定的形象图片")
+        is_chibi = bool(req.get("chibiReady", False))
+        lib.update(role, image=rel, model="", chibiReady=is_chibi)
         return _get_state(role)
 
     if action == "extract_character":
         rel = str(req.get("file", "")).strip()
+        if not rel:
+            raise ValueError("请先上传或选择一张图片")
+        commit = bool(req.get("commit", False))
         out = lib.extract_portrait(role, rel)
-        lib.update(role, image=out, model="")
-        return dict(file=out, state=_get_state(role))
+        if commit:
+            lib.update(role, image=out, model="", chibiReady=False)
+        return dict(file=out, path=str(lib.inside(lib.ROOT, out)), state=_get_state(role))
 
     if action == "stylize_chibi":
         rel = str(req.get("file", "")).strip() or lib.draft(role).get("image", "")
         if not rel:
-            raise ValueError("请先选择一张参考立绘")
-        out = api.stylize_chibi(role, rel, name=str(req.get("name", "")).strip(), extra_prompt=str(req.get("prompt", "")).strip())
-        return dict(file=out, state=_get_state(role))
+            raise ValueError("请先上传或选择一张参考立绘")
+        commit = bool(req.get("commit", False))
+        out = api.stylize_chibi(
+            role, rel, name=str(req.get("name", "")).strip(),
+            extra_prompt=str(req.get("prompt", "")).strip(), commit=commit,
+        )
+        return dict(file=out, path=str(lib.inside(lib.ROOT, out)), state=_get_state(role))
+
+    if action == "delete_images":
+        files = req.get("files") or []
+        res = lib.delete_pictures(files)
+        return dict(removed=res["removed"], state=_get_state(role))
+
+    if action == "delete_voices":
+        line_ids = req.get("lineIds") or []
+        res = lib.delete_voices(role, line_ids)
+        return dict(removed=res["removed"], state=_get_state(role))
 
     if action == "search_images":
         tier = "paid" if online.status().get("enabled") else "free"

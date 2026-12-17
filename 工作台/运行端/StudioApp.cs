@@ -64,6 +64,11 @@ internal sealed class StudioApp {
     int suggestSeq;
     string lastAutoPersona = "";
     string lastAutoTitle = "";
+    string artOriginFile = "";
+    string artOriginPath = "";
+    string artStageFile = "";
+    string artStagePath = "";
+    string artStageMode = "raw";
     SoundPlayer soundPlayer;
 
     StudioApp(string initialProduct) {
@@ -149,6 +154,7 @@ internal sealed class StudioApp {
             if (!string.IsNullOrEmpty(sel) && sel != currentProduct) {
                 currentProduct = sel;
                 currentRole = "";
+                artStagePath = "";
                 RunAction("切换作品中...", new Dictionary<string, object> { { "action", "state" }, { "product", currentProduct } }, ApplyState);
             }
         };
@@ -157,6 +163,7 @@ internal sealed class StudioApp {
             int idx = Part<ComboBox>("teamRoleBox").SelectedIndex;
             if (idx >= 0 && idx < roleItems.Count) {
                 currentRole = Str(roleItems[idx], "id");
+                artStagePath = "";
                 RunAction("加载角色中...", new Dictionary<string, object> { { "action", "state" }, { "product", currentProduct }, { "role", currentRole } }, ApplyState);
             }
         };
@@ -280,53 +287,119 @@ internal sealed class StudioApp {
             }, res => { ApplyState(res["state"] as Dictionary<string, object>); SetStatus("已将当前立绘嵌入为该作品应用图标"); });
         };
 
-        // 形象页
-        Part<ListBox>("imageList").SelectionChanged += (s, e) => {
-            int idx = Part<ListBox>("imageList").SelectedIndex;
-            if (idx >= 0 && idx < imageItems.Count) ShowImage(Part<Image>("artPreview"), Part<TextBlock>("artEmptyText"), Str(imageItems[idx], "path"));
+        // 形象页：上传图片 -> 提取形象（可开关转为 Q 版，可重置原图） -> 设定桌宠形象（需保存确认）
+        var iList = Part<ListBox>("imageList");
+        iList.SelectionChanged += (s, e) => {
+            if (syncingUi) return;
+            var sel = SelectedImageIndices();
+            if (sel.Count == 1) {
+                var item = imageItems[sel[0]];
+                SetArtPreview(Str(item, "file"), Str(item, "path"), GuessArtMode(Str(item, "name")), true);
+            } else if (sel.Count > 1) {
+                SetStatus("已选中 " + sel.Count + " 张图片，按 Del 键或右键可批量删除");
+            }
         };
+        iList.KeyDown += (s, e) => {
+            if (e.Key == Key.Delete) { e.Handled = true; DeleteSelectedImages(); }
+        };
+        Part<MenuItem>("imgCtxPreview").Click += (s, e) => {
+            var sel = SelectedImageIndices();
+            if (sel.Count == 0) return;
+            var item = imageItems[sel[0]];
+            SetArtPreview(Str(item, "file"), Str(item, "path"), GuessArtMode(Str(item, "name")), true);
+        };
+        Part<MenuItem>("imgCtxView").Click += (s, e) => OpenArtViewer();
+        Part<MenuItem>("imgCtxDelete").Click += (s, e) => DeleteSelectedImages();
+        Part<Button>("delImgBtn").Click += (s, e) => DeleteSelectedImages();
+
+        // 第一步：上传图片
         Part<Button>("uploadArtBtn").Click += (s, e) => {
             var dlg = new OpenFileDialog { Multiselect = true, Filter = "图片文件|*.png;*.jpg;*.jpeg;*.webp;*.bmp" };
             if (dlg.ShowDialog(win) != true) return;
-            RunAction("正在导入并处理形象...", new Dictionary<string, object> {
+            RunAction("正在上传图片到本作品素材库...", new Dictionary<string, object> {
                 { "action", "upload_images" },
                 { "product", currentProduct },
                 { "role", currentRole },
                 { "name", Part<TextBox>("charNameBox").Text.Trim() },
                 { "files", dlg.FileNames },
-                { "autoExtract", true },
-            }, res => { ApplyState(res["state"] as Dictionary<string, object>); SetStatus("形象已导入"); });
+                { "autoExtract", false },
+            }, res => {
+                string fRel = Str(res, "firstFile");
+                string fPath = Str(res, "firstPath");
+                ApplyState(res["state"] as Dictionary<string, object>);
+                if (!string.IsNullOrEmpty(fRel) && File.Exists(fPath)) {
+                    SetArtPreview(fRel, fPath, "raw", true);
+                    SelectImageByRel(fRel);
+                }
+                SetStatus("已上传图片，可点击「提取形象」或直接「设定桌宠形象」");
+            });
         };
-        Part<Button>("setArtBtn").Click += (s, e) => {
-            string rel = SelectedImageRel();
-            if (rel == null) { Info("请先在列表选择一张图片"); return; }
-            RunAction("更新角色形象...", new Dictionary<string, object> {
-                { "action", "set_portrait" }, { "product", currentProduct }, { "role", currentRole }, { "file", rel },
-            }, data => { ApplyState(data); SetStatus("已更新当前形象"); });
+
+        // 第二步：提取形象（支持内部开关「转为 Q 版」，结果在左侧预览，不直接覆盖正式形象）
+        Part<Button>("extractArtBtn").Click += (s, e) => {
+            string srcRel = !string.IsNullOrEmpty(artOriginFile) ? artOriginFile : artStageFile;
+            if (string.IsNullOrEmpty(srcRel)) { Info("请先上传或在下方素材库选择一张图片"); return; }
+            bool toChibi = Part<CheckBox>("chibiToggle").IsChecked == true;
+            if (toChibi) {
+                RunAction("正在按魔伊标准生成高质量 Q 版形象（请稍候）...", new Dictionary<string, object> {
+                    { "action", "stylize_chibi" },
+                    { "product", currentProduct },
+                    { "role", currentRole },
+                    { "file", srcRel },
+                    { "name", Part<TextBox>("charNameBox").Text.Trim() },
+                    { "commit", false },
+                }, res => {
+                    string outFile = Str(res, "file");
+                    string outPath = Str(res, "path");
+                    ApplyState(res["state"] as Dictionary<string, object>);
+                    if (!string.IsNullOrEmpty(outFile) && File.Exists(outPath))
+                        SetArtPreview(outFile, outPath, "chibi", false);
+                    SetStatus("已生成 Q 版预览，满意请点「设定桌宠形象」，不满意可点「重置原图」");
+                });
+            } else {
+                RunAction("正在智能提取角色透明形象...", new Dictionary<string, object> {
+                    { "action", "extract_character" },
+                    { "product", currentProduct },
+                    { "role", currentRole },
+                    { "file", srcRel },
+                    { "commit", false },
+                }, res => {
+                    string outFile = Str(res, "file");
+                    string outPath = Str(res, "path");
+                    ApplyState(res["state"] as Dictionary<string, object>);
+                    if (!string.IsNullOrEmpty(outFile) && File.Exists(outPath))
+                        SetArtPreview(outFile, outPath, "extracted", false);
+                    SetStatus("已提取透明形象预览，满意请点「设定桌宠形象」，不满意可点「重置原图」");
+                });
+            }
         };
-        Part<Button>("chibiArtBtn").Click += (s, e) => {
-            string rel = SelectedImageRel() ?? Str(state, "portraitRel");
-            if (string.IsNullOrEmpty(rel)) { Info("请先上传或选择一张参考立绘"); return; }
-            RunAction("正在将立绘转为 Q 版桌宠形象...", new Dictionary<string, object> {
-                { "action", "stylize_chibi" },
+
+        // 重置回原图
+        Part<Button>("resetArtBtn").Click += (s, e) => {
+            if (string.IsNullOrEmpty(artOriginFile) || !File.Exists(artOriginPath)) return;
+            SetArtPreview(artOriginFile, artOriginPath, "raw", false);
+            SetStatus("已重置为原图预览");
+        };
+
+        // 第三步：设定桌宠形象（带保存确认弹窗）
+        Part<Button>("applyArtBtn").Click += (s, e) => {
+            if (string.IsNullOrEmpty(artStageFile)) { Info("左侧暂无预览形象，请先上传或选择图片"); return; }
+            string modeLabel = artStageMode == "chibi" ? "Q 版形象" : (artStageMode == "extracted" ? "提取后透明形象" : "当前原图");
+            if (!ConfirmDialog("确认设定桌宠形象", "将使用左侧当前的「" + modeLabel + "」保存为桌宠的正式形象，确认保存吗？", "确认保存"))
+                return;
+            RunAction("正在保存桌宠形象...", new Dictionary<string, object> {
+                { "action", "set_portrait" },
                 { "product", currentProduct },
                 { "role", currentRole },
-                { "file", rel },
-                { "name", Part<TextBox>("charNameBox").Text.Trim() },
-            }, res => { ApplyState(res["state"] as Dictionary<string, object>); SetStatus("已生成 Q 版透明形象"); });
+                { "file", artStageFile },
+                { "chibiReady", artStageMode == "chibi" },
+            }, data => {
+                ApplyState(data);
+                SetStatus("已保存为当前桌宠正式形象");
+            });
         };
-        Part<Button>("extractArtBtn").Click += (s, e) => {
-            string rel = SelectedImageRel();
-            if (rel == null) { Info("请先在列表选择一张图片"); return; }
-            RunAction("正在智能提取角色形象...", new Dictionary<string, object> {
-                { "action", "extract_character" }, { "product", currentProduct }, { "role", currentRole }, { "file", rel },
-            }, res => { ApplyState(res["state"] as Dictionary<string, object>); SetStatus("角色形象提取完成"); });
-        };
-        Part<Button>("viewArtBtn").Click += (s, e) => {
-            int idx = Part<ListBox>("imageList").SelectedIndex;
-            if (idx < 0 || idx >= imageItems.Count) { Info("请先选择一张图片"); return; }
-            Process.Start(new ProcessStartInfo(Str(imageItems[idx], "path")) { UseShellExecute = true });
-        };
+
+        Part<Button>("viewArtBtn").Click += (s, e) => OpenArtViewer();
         Part<Button>("searchImgBtn").Click += (s, e) => {
             if (IsUserEdition && !IsOnlineEnabled()) { OpenVipDialog(); return; }
             int cnt;
@@ -412,22 +485,24 @@ internal sealed class StudioApp {
                 { "toneNote", Part<TextBox>("toneNoteBox").Text.Trim() },
             }, data => { ApplyState(data); SetStatus("语音合成完成"); });
         };
-        Part<ComboBox>("voiceDropBox").SelectionChanged += (s, e) => {
+        var vList = Part<ListBox>("voiceListBox");
+        vList.SelectionChanged += (s, e) => {
             if (syncingUi) return;
-            OnSelectVoiceLine();
+            var sel = SelectedVoiceIndices();
+            if (sel.Count == 1) OnSelectVoiceLine();
+            else if (sel.Count > 1) SetStatus("已选中 " + sel.Count + " 条台词，按 Del 键或右键可批量删除");
         };
-        Part<Button>("playVoiceBtn").Click += (s, e) => {
-            int idx = Part<ComboBox>("voiceDropBox").SelectedIndex;
-            if (idx < 0 || idx >= lineItems.Count) { Info("请先选择一条台词"); return; }
-            string wav = Str(lineItems[idx], "audioPath");
-            if (!File.Exists(wav)) { Info("未找到音频文件"); return; }
-            if (soundPlayer != null) { soundPlayer.Stop(); soundPlayer.Dispose(); }
-            soundPlayer = new SoundPlayer(wav);
-            soundPlayer.Play();
+        vList.KeyDown += (s, e) => {
+            if (e.Key == Key.Delete) { e.Handled = true; DeleteSelectedVoices(); }
         };
+        Part<Button>("playVoiceBtn").Click += (s, e) => PlaySelectedVoice();
+        Part<MenuItem>("voiceCtxPlay").Click += (s, e) => PlaySelectedVoice();
+        Part<Button>("delVoiceBtn").Click += (s, e) => DeleteSelectedVoices();
+        Part<MenuItem>("voiceCtxDelete").Click += (s, e) => DeleteSelectedVoices();
         Part<Button>("saveRateBtn").Click += (s, e) => {
-            int idx = Part<ComboBox>("voiceDropBox").SelectedIndex;
-            if (idx < 0 || idx >= lineItems.Count) { Info("请先选择一条台词"); return; }
+            var sel = SelectedVoiceIndices();
+            if (sel.Count == 0) { Info("请先在列表选择一条台词"); return; }
+            int idx = sel[0];
             int score = 5 - Part<ComboBox>("ratingBox").SelectedIndex;
             RunAction("保存评价中...", new Dictionary<string, object> {
                 { "action", "rate_voice" },
@@ -861,9 +936,13 @@ internal sealed class StudioApp {
             Part<TextBox>("charNameBox").Text = Str(data, "name");
             Part<TextBox>("charPersonaBox").Text = Str(data, "persona");
             Part<TextBox>("userTitleBox").Text = Str(data, "userTitle");
+            string artRel = Str(data, "portraitRel");
             string artPath = Str(data, "portraitPath");
             ShowImage(Part<Image>("rolePreview"), Part<TextBlock>("roleEmptyArt"), artPath);
-            ShowImage(Part<Image>("artPreview"), Part<TextBlock>("artEmptyText"), artPath);
+            // 仅在切换作品/角色或尚无有效预览图时同步左侧形象舞台，避免打断刚生成的待确认预览
+            if (string.IsNullOrEmpty(artStagePath) || !File.Exists(artStagePath) || !artStagePath.StartsWith(Str(data, "productDir"), StringComparison.OrdinalIgnoreCase)) {
+                SetArtPreview(artRel, artPath, GuessArtMode(Path.GetFileName(artPath)), true);
+            }
             SetAvatar(artPath);
 
             // 概览统计
@@ -911,7 +990,7 @@ internal sealed class StudioApp {
                 Part<TextBox>("refAudioBox").Text = Str(data, "refAudio");
 
             lineItems.Clear();
-            var vBox = Part<ComboBox>("voiceDropBox");
+            var vBox = Part<ListBox>("voiceListBox");
             int prevVoice = vBox.SelectedIndex;
             vBox.Items.Clear();
             foreach (Dictionary<string, object> ln in linesArr) {
@@ -951,9 +1030,9 @@ internal sealed class StudioApp {
     }
 
     void OnSelectVoiceLine() {
-        int idx = Part<ComboBox>("voiceDropBox").SelectedIndex;
-        if (idx < 0 || idx >= lineItems.Count) return;
-        var ln = lineItems[idx];
+        var sel = SelectedVoiceIndices();
+        if (sel.Count == 0) return;
+        var ln = lineItems[sel[0]];
         Part<TextBox>("subtitleBox").Text = Str(ln, "text");
         Part<TextBox>("japaneseBox").Text = Str(ln, "japanese");
         Part<TextBox>("toneNoteBox").Text = Str(ln, "toneNote");
@@ -967,9 +1046,166 @@ internal sealed class StudioApp {
         Part<ComboBox>("ratingBox").SelectedIndex = rating >= 1 && rating <= 5 ? (5 - rating) : 0;
     }
 
-    string SelectedImageRel() {
-        int idx = Part<ListBox>("imageList").SelectedIndex;
-        return idx >= 0 && idx < imageItems.Count ? Str(imageItems[idx], "file") : null;
+    static string GuessArtMode(string name) {
+        if (string.IsNullOrEmpty(name)) return "raw";
+        if (name.IndexOf("Q版", StringComparison.OrdinalIgnoreCase) >= 0 || name.IndexOf("chibi", StringComparison.OrdinalIgnoreCase) >= 0) return "chibi";
+        if (name.IndexOf("提取立绘", StringComparison.OrdinalIgnoreCase) >= 0 || name.IndexOf("透明立绘", StringComparison.OrdinalIgnoreCase) >= 0) return "extracted";
+        return "raw";
+    }
+
+    void SetArtPreview(string rel, string fullPath, string mode, bool updateOrigin) {
+        artStageFile = rel ?? "";
+        artStagePath = fullPath ?? "";
+        artStageMode = mode ?? "raw";
+        if (updateOrigin) {
+            artOriginFile = artStageFile;
+            artOriginPath = artStagePath;
+        }
+        ShowImage(Part<Image>("artPreview"), Part<TextBlock>("artEmptyText"), artStagePath);
+        var badge = Part<Border>("artStageBadge");
+        var badgeText = Part<TextBlock>("artStageText");
+        if (string.IsNullOrEmpty(artStagePath) || !File.Exists(artStagePath)) {
+            badge.Visibility = Visibility.Collapsed;
+        } else {
+            badge.Visibility = Visibility.Visible;
+            var conv = new BrushConverter();
+            if (artStageMode == "chibi") {
+                badgeText.Text = "Q 版";
+                badge.Background = (Brush)conv.ConvertFromString("#FCE3EE");
+                badgeText.Foreground = (Brush)conv.ConvertFromString("#B62E6C");
+            } else if (artStageMode == "extracted") {
+                badgeText.Text = "已提取";
+                badge.Background = (Brush)conv.ConvertFromString("#DFF5EA");
+                badgeText.Foreground = (Brush)conv.ConvertFromString("#1D7A52");
+            } else {
+                badgeText.Text = "原图";
+                badge.Background = (Brush)conv.ConvertFromString("#EFE6F2");
+                badgeText.Foreground = (Brush)conv.ConvertFromString("#6D4B74");
+            }
+        }
+        bool canReset = !string.IsNullOrEmpty(artOriginFile) && !string.IsNullOrEmpty(artStageFile) && artOriginFile != artStageFile && File.Exists(artOriginPath);
+        Part<Button>("resetArtBtn").IsEnabled = canReset;
+    }
+
+    void SelectImageByRel(string rel) {
+        if (string.IsNullOrEmpty(rel)) return;
+        var iList = Part<ListBox>("imageList");
+        for (int i = 0; i < imageItems.Count; i++) {
+            if (string.Equals(Str(imageItems[i], "file"), rel, StringComparison.OrdinalIgnoreCase)) {
+                syncingUi = true;
+                try { iList.SelectedIndex = i; iList.ScrollIntoView(iList.Items[i]); } finally { syncingUi = false; }
+                break;
+            }
+        }
+    }
+
+    List<int> SelectedImageIndices() {
+        var list = Part<ListBox>("imageList");
+        var indices = new List<int>();
+        for (int i = 0; i < list.Items.Count; i++) {
+            var lbi = list.ItemContainerGenerator.ContainerFromIndex(i) as ListBoxItem;
+            if (lbi != null && lbi.IsSelected) indices.Add(i);
+        }
+        if (indices.Count == 0 && list.SelectedIndex >= 0 && list.SelectedIndex < imageItems.Count)
+            indices.Add(list.SelectedIndex);
+        return indices;
+    }
+
+    List<int> SelectedVoiceIndices() {
+        var list = Part<ListBox>("voiceListBox");
+        var indices = new List<int>();
+        for (int i = 0; i < list.Items.Count; i++) {
+            var lbi = list.ItemContainerGenerator.ContainerFromIndex(i) as ListBoxItem;
+            if (lbi != null && lbi.IsSelected) indices.Add(i);
+        }
+        if (indices.Count == 0 && list.SelectedIndex >= 0 && list.SelectedIndex < lineItems.Count)
+            indices.Add(list.SelectedIndex);
+        return indices;
+    }
+
+    void OpenArtViewer() {
+        string path = !string.IsNullOrEmpty(artStagePath) && File.Exists(artStagePath) ? artStagePath : null;
+        if (path == null) {
+            var sel = SelectedImageIndices();
+            if (sel.Count > 0) path = Str(imageItems[sel[0]], "path");
+        }
+        if (string.IsNullOrEmpty(path) || !File.Exists(path)) { Info("请先上传或选择一张图片"); return; }
+        Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+    }
+
+    void DeleteSelectedImages() {
+        var sel = SelectedImageIndices();
+        if (sel.Count == 0) { Info("请先选择要删除的图片素材"); return; }
+        var files = new List<string>();
+        foreach (int idx in sel) if (idx >= 0 && idx < imageItems.Count) files.Add(Str(imageItems[idx], "file"));
+        if (files.Count == 0) return;
+        if (!ConfirmDialog("删除图片素材", "确认从本作品素材库中删除选中的 " + files.Count + " 张图片吗？此操作不可恢复。", "确认删除"))
+            return;
+        if (files.Contains(artStageFile)) SetArtPreview("", "", "raw", true);
+        RunAction("正在删除选中的图片素材...", new Dictionary<string, object> {
+            { "action", "delete_images" },
+            { "product", currentProduct },
+            { "role", currentRole },
+            { "files", files.ToArray() },
+        }, res => {
+            ApplyState(res["state"] as Dictionary<string, object>);
+            SetStatus("已删除 " + res["removed"] + " 张图片素材");
+        });
+    }
+
+    void PlaySelectedVoice() {
+        var sel = SelectedVoiceIndices();
+        if (sel.Count == 0) { Info("请先选择一条台词"); return; }
+        string wav = Str(lineItems[sel[0]], "audioPath");
+        if (!File.Exists(wav)) { Info("未找到音频文件"); return; }
+        if (soundPlayer != null) { soundPlayer.Stop(); soundPlayer.Dispose(); soundPlayer = null; }
+        soundPlayer = new SoundPlayer(wav);
+        soundPlayer.Play();
+    }
+
+    void DeleteSelectedVoices() {
+        var sel = SelectedVoiceIndices();
+        if (sel.Count == 0) { Info("请先选择要删除的台词"); return; }
+        var ids = new List<string>();
+        foreach (int idx in sel) if (idx >= 0 && idx < lineItems.Count) ids.Add(Str(lineItems[idx], "id"));
+        if (ids.Count == 0) return;
+        if (!ConfirmDialog("删除语音台词", "确认删除选中的 " + ids.Count + " 条台词及对应音频吗？此操作不可恢复。", "确认删除"))
+            return;
+        if (soundPlayer != null) { soundPlayer.Stop(); soundPlayer.Dispose(); soundPlayer = null; }
+        RunAction("正在删除选中的台词...", new Dictionary<string, object> {
+            { "action", "delete_voices" },
+            { "product", currentProduct },
+            { "role", currentRole },
+            { "lineIds", ids.ToArray() },
+        }, res => {
+            ApplyState(res["state"] as Dictionary<string, object>);
+            SetStatus("已删除 " + res["removed"] + " 条台词");
+        });
+    }
+
+    bool ConfirmDialog(string title, string message, string confirmLabel) {
+        var dlg = new Window {
+            Title = title, Width = 400, SizeToContent = SizeToContent.Height,
+            WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = win,
+            FontFamily = new FontFamily("Microsoft YaHei UI"), FontSize = 14, Foreground = new SolidColorBrush(Color.FromRgb(57, 45, 75))
+        };
+        var ok = new Button { Content = confirmLabel, Style = (Style)win.FindResource("PrimaryBtn"), Margin = new Thickness(8, 0, 0, 0) };
+        var cancel = new Button { Content = "取消" };
+        ok.Click += (s, e) => { dlg.DialogResult = true; dlg.Close(); };
+        cancel.Click += (s, e) => { dlg.DialogResult = false; dlg.Close(); };
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
+        btns.Children.Add(cancel); btns.Children.Add(ok);
+        var sp = new StackPanel { Margin = new Thickness(22, 20, 22, 20) };
+        sp.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.Bold, FontSize = 16 });
+        sp.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.FromRgb(106, 86, 118)), Margin = new Thickness(0, 10, 0, 0), LineHeight = 22 });
+        sp.Children.Add(btns);
+        dlg.Content = new Border {
+            Margin = new Thickness(12), CornerRadius = new CornerRadius(18), Background = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.FromRgb(229, 214, 229)), BorderThickness = new Thickness(1), Child = sp,
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 18, ShadowDepth = 3, Opacity = 0.28 }
+        };
+        return dlg.ShowDialog() == true;
     }
 
     string SelectedSceneId() {
@@ -999,11 +1235,12 @@ internal sealed class StudioApp {
     }
 
     static BitmapImage LoadBitmap(string path) {
+        byte[] bytes = File.ReadAllBytes(path);
         var bmp = new BitmapImage();
         bmp.BeginInit();
         bmp.CacheOption = BitmapCacheOption.OnLoad;
         bmp.DecodePixelHeight = 360;
-        bmp.UriSource = new Uri(path, UriKind.Absolute);
+        bmp.StreamSource = new MemoryStream(bytes);
         bmp.EndInit();
         bmp.Freeze();
         return bmp;
@@ -1112,6 +1349,11 @@ internal sealed class StudioApp {
                 } else {
                     int shotIdx = Array.IndexOf(args, "--screenshot");
                     if (shotIdx >= 0 && shotIdx + 1 < args.Length) {
+                        int pageIdx = Array.IndexOf(args, "--page");
+                        int targetPage;
+                        if (pageIdx >= 0 && pageIdx + 1 < args.Length && int.TryParse(args[pageIdx + 1], out targetPage)) {
+                            Part<ListBox>("navList").SelectedIndex = targetPage;
+                        }
                         win.UpdateLayout();
                         var bmp = new RenderTargetBitmap((int)win.ActualWidth * 2, (int)win.ActualHeight * 2, 192, 192, PixelFormats.Pbgra32);
                         bmp.Render(win);

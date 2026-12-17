@@ -214,6 +214,39 @@ def local_picture(role, prompt, image=""):
         return import_picture(output, [draft(role)["name"]], "本地生图", title=prompt, original=image)
 
 
+# Animagine XL 4.0 原生 Danbooru 角色精简标签映射（严格控制在 35 token 内，保证完整不截断且双手自然舒展便于绑定）
+DANBOORU_CHARACTER_TAGS = [
+    (r"春日野穹|穹妹", "1girl, solo, kasugano sora, yosuga no sora, silver hair, long twintails, black hair ribbon, brown eyes, white dress, white socks, black shoes"),
+    (r"伊莉雅|illya", "1girl, solo, illyasviel von einzbern, prisma illya, white hair, red eyes, pink magical girl dress, hair wings"),
+    (r"小黑|克洛伊|kuro", "1girl, solo, chloe von einzbern, prisma illya, white hair, dark skin, golden eyes, pink archer outfit"),
+    (r"美游|miyu", "1girl, solo, miyu edelfelt, prisma illya, long black hair, golden eyes, blue magical girl dress"),
+    (r"初音|miku", "1girl, solo, hatsune miku, vocaloid, aqua hair, long twintails, aqua eyes, grey shirt, aqua necktie, pleated skirt"),
+    (r"雷姆|rem", "1girl, solo, rem \\(re:zero\\), re:zero, short blue hair, blue eyes, maid headdress, maid outfit"),
+    (r"拉姆|ram", "1girl, solo, ram \\(re:zero\\), re:zero, short pink hair, pink eyes, maid headdress, maid outfit"),
+    (r"爱蜜莉雅|emilia", "1girl, solo, emilia \\(re:zero\\), re:zero, long silver hair, purple eyes, elf ears, white purple dress"),
+    (r"芙莉莲|frieren", "1girl, solo, frieren, sousou no frieren, white hair, twintails, green eyes, elf ears, white jacket"),
+    (r"后藤一里|波奇", "1girl, solo, gotoh hitori, bocchi the rock!, long pink hair, blue eyes, pink tracksuit, pleated skirt"),
+    (r"御坂美琴|炮姐", "1girl, solo, misaka mikoto, railgun, short brown hair, brown eyes, beige sweater vest, pleated skirt"),
+    (r"芙宁娜|furina", "1girl, solo, furina \\(genshin impact\\), genshin impact, white hair, blue streaks, top hat, blue white coat"),
+    (r"胡桃|hutao", "1girl, solo, hu tao \\(genshin impact\\), genshin impact, brown twintails, red eyes, black hat, dark coat"),
+    (r"甘雨|ganyu", "1girl, solo, ganyu \\(genshin impact\\), genshin impact, blue hair, black horns, purple eyes, white blue outfit"),
+    (r"雷电将军|雷神", "1girl, solo, raiden shogun, genshin impact, long purple hair, braid, purple eyes, purple kimono"),
+    (r"流萤|firefly", "1girl, solo, firefly \\(honkai: star rail\\), star rail, silver hair, hairband, green white dress, black jacket"),
+    (r"三月七|march", "1girl, solo, march 7th \\(honkai: star rail\\), star rail, short pink hair, white jacket, blue skirt"),
+    (r"银狼|silverwolf", "1girl, solo, silver wolf \\(honkai: star rail\\), star rail, silver hair, grey eyes, cyber jacket, shorts"),
+    (r"康娜|kanna", "1girl, solo, kanna kamui, maidragon, white hair, dragon horns, blue eyes, pink white capelet dress"),
+    (r"阿尔托莉雅|呆毛王|saber", "1girl, solo, artoria pendragon \\(fate\\), fate/stay night, blonde hair, ahoge, green eyes, blue dress, silver armor"),
+    (r"远坂凛|rin", "1girl, solo, tohsaka rin, fate/stay night, black twintails, aqua eyes, red sweater, black skirt"),
+    (r"时崎狂三|狂三", "1girl, solo, tokisaki kurumi, date a live, black twintails, heterochromia, red black gothic dress"),
+    (r"樱岛麻衣|麻衣", "1girl, solo, sakurajima mai, long black hair, blue eyes, bunny hair ornament, school uniform"),
+    (r"雪之下雪乃|雪乃", "1girl, solo, yukinoshita yukino, oregairu, long black hair, blue eyes, red ribbon, school uniform"),
+    (r"土间埋|小埋", "1girl, solo, doma umaru, long orange hair, orange hamster hood cape"),
+    (r"明日奈|亚丝娜|asuna", "1girl, solo, asuna \\(sao\\), sword art online, long orange hair, brown eyes, white red knight outfit"),
+    (r"绫波丽|rei", "1girl, solo, ayanami rei, evangelion, short blue hair, red eyes, white plugsuit"),
+    (r"明日香|asuka", "1girl, solo, souryuu asuka langley, evangelion, long orange hair, blue eyes, red plugsuit"),
+]
+
+
 def _visual_tags_from_persona(persona):
     """从中文人设描述中提取常见发色、发型与服饰英文提示词，锁定角色外观特征。"""
     p = persona or ""
@@ -229,22 +262,31 @@ def _visual_tags_from_persona(persona):
     return ", ".join(tags)
 
 
-def stylize_chibi(role, image, name="", extra_prompt=""):
-    """用选中的立绘生成魔伊同款 Q 版立绘（自动加载本地 Q 版 LoRA），并提取为透明桌宠形象。"""
+def stylize_chibi(role, image, name="", extra_prompt="", commit=True):
+    """按魔伊 1086x1448 赛璐璐标准生成高质量 Q 版立绘，并提取为透明桌宠形象。"""
     import online
     src = inside(lib.ROOT, image)
     if not src.is_file():
         raise FileNotFoundError(src)
-    # 同步 .env 中的 LoRA 配置到推理子进程环境
     env_extra = {}
-    for k in ("PET_CHIBI_LORA", "PET_CHIBI_LORA_SCALE", "PET_CHIBI_TRIGGER"):
+    for k in ("PET_CHIBI_LORA", "PET_CHIBI_LORA_SCALE", "PET_CHIBI_TRIGGER", "PET_CHIBI_SEED"):
         v = online.env_value(k, "")
         if v:
             env_extra[k] = v
     d = draft(role)
-    vis = _visual_tags_from_persona(d.get("persona", ""))
-    base_desc = f"cute anime girl, {vis}, preserve original colors and outfit" if vis else "cute anime girl, preserve original hair color, eye color and outfit"
-    prompt = extra_prompt.strip() or base_desc
+    char_name = name or d.get("name", "")
+    # 若命中 Animagine XL 原生 Danbooru 角色标签，使用纯正面标准站姿出图（像魔伊一样双手自然微张、构图对称无畸变）
+    known_tags = next((tags for pat, tags in DANBOORU_CHARACTER_TAGS if re.search(pat, f"{char_name} {d.get('work', '')}", re.I)), "")
+    xl_ready = (PROJECT / "工作台/模型/animagine-xl-4.0/model_index.json").is_file()
+    if extra_prompt.strip():
+        prompt = extra_prompt.strip()
+    elif known_tags and xl_ready:
+        prompt = known_tags
+        env_extra["PET_CHIBI_USE_REF_IMG"] = "0"
+    else:
+        vis = _visual_tags_from_persona(d.get("persona", ""))
+        prompt = f"1girl, solo, {vis}" if vis else "1girl, solo, cute anime girl"
+
     with tempfile.TemporaryDirectory() as work:
         output = Path(work) / "chibi.png"
         python = PROJECT / ".engine/Scripts/python.exe"
@@ -256,9 +298,19 @@ def stylize_chibi(role, image, name="", extra_prompt=""):
         )
         if proc.returncode:
             raise RuntimeError(proc.stderr[-900:] or "Q 版立绘生成失败")
-        raw_rel = import_picture(output, [name or draft(role)["name"]], "Q版立绘", title="Q版风格化", original=image)
+        raw_rel = import_picture(output, [char_name or role], "Q版立绘", title="魔伊标准Q版立绘", original=image)
     transparent_rel = lib.extract_portrait(role, raw_rel)
-    update(role, image=transparent_rel, model="", chibiReady=True)
+    # 统一超分/对齐到魔伊标准高清画幅（高度 1448），保证渲染细腻清晰
+    from PIL import Image
+    t_path = inside(lib.ROOT, transparent_rel)
+    with Image.open(t_path) as im:
+        im = im.convert("RGBA")
+        if im.height < 1300:
+            scale = 1448 / max(im.height, 1)
+            im = im.resize((int(im.width * scale), 1448), Image.Resampling.LANCZOS)
+            im.save(t_path)
+    if commit:
+        update(role, image=transparent_rel, model="", chibiReady=True)
     return transparent_rel
 
 

@@ -343,7 +343,7 @@ def research_character(name, work="", persona="", tier="free", allow_fallback=Tr
             if not allow_fallback:
                 raise
     elif tier == "paid" and not allow_fallback:
-        raise ValueError("VIP 高级版需要先在「✦ VIP 版」中启用并配置在线大模型。")
+        raise ValueError("VIP 高级版需要先在「VIP 版」中启用并配置在线大模型。")
 
     # Local / fallback blueprint
     exists_known = bool(public_hits)

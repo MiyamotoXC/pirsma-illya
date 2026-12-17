@@ -12,20 +12,39 @@ import library as lib
 import online
 
 MAX_SPECIAL_MOTIONS = 10
-BASIC_MOTION_IDS = frozenset({"walk", "wave", "sit", "sideLay", "duckSit"})
+BASIC_MOTION_IDS = frozenset({
+    "walk", "wave", "sit", "sideLay",
+    "hop", "bow", "nod", "shake", "stretch", "sleep", "cheer",
+})
 BASIC_MOTION_LABELS = [
     ("idle", "站立"),
     ("walk", "走动"),
     ("wave", "挥手"),
     ("sit", "坐立"),
     ("sideLay", "躺下"),
+    ("hop", "跳跃"),
+    ("bow", "鞠躬"),
+    ("nod", "点头"),
+    ("shake", "摇头"),
+    ("stretch", "伸懒腰"),
+    ("sleep", "打瞌睡"),
+    ("cheer", "欢呼"),
 ]
 
 
+def _default_motions(product=""):
+    """读取指定作品的默认动作模板：魔伊保留完整动作，其余作品仅含通用基础动作。"""
+    base = lib.product_path(product) if product else lib.BASE
+    items = lib.read(lib.STUDIO / "motions.json")
+    if base.name == "魔伊":
+        return items
+    return [m for m in items if m.get("id") in BASIC_MOTION_IDS]
+
+
 def list_motions_zh(product=""):
-    """Return all motions with Chinese display labels for the Studio UI."""
+    """返回工坊界面所需的全部中文动作列表。"""
     target = motions_path(product)
-    items = lib.read(target) if target.is_file() else lib.read(lib.STUDIO / "motions.json")
+    items = lib.read(target) if target.is_file() else _default_motions(product)
     result = []
     for m in items:
         mid = str(m.get("id", ""))
@@ -307,7 +326,7 @@ def design_motion(keyword, seconds=None, motion_id="", loop=False, tier="free", 
             if not allow_fallback:
                 raise
     elif tier == "paid" and not allow_fallback:
-        raise ValueError("VIP 云端模型未启用，请先在「✦ VIP 版」中配置。")
+        raise ValueError("VIP 云端模型未启用，请先在「VIP 版」中配置。")
 
     motion = _design_local(keyword, seconds=seconds, motion_id=motion_id, loop=loop)
     return dict(motion=motion, provider="local-motion-composer")
@@ -342,9 +361,9 @@ def delete_motion(motion_id, product=""):
 
 
 def save_motion(motion, product=""):
-    """Upsert a custom motion into the product's 场景/motions.json (max 5 custom special motions)."""
+    """将自定义动作写入作品的 场景/motions.json（用户版最多 10 个自定义特殊动作）。"""
     target = motions_path(product)
-    items = lib.read(target) if target.is_file() else lib.read(lib.STUDIO / "motions.json")
+    items = lib.read(target) if target.is_file() else _default_motions(product)
     mid = str(motion.get("id", ""))
     replaced = False
     for i, existing in enumerate(items):
@@ -357,7 +376,7 @@ def save_motion(motion, product=""):
             custom_count = sum(1 for m in items if str(m.get("id", "")).startswith("custom_"))
             if custom_count >= MAX_SPECIAL_MOTIONS:
                 raise ValueError(
-                    f"除基础动作（站立、走动、挥手、坐立、躺下）外，每个角色最多设计 {MAX_SPECIAL_MOTIONS} 个特殊动作。"
+                    f"除通用基础动作外，每个角色最多设计 {MAX_SPECIAL_MOTIONS} 个特殊动作。"
                     "请先删除一个已有自定义动作后再新增。"
                 )
         items.append(motion)
