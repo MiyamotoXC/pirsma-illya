@@ -376,7 +376,7 @@ internal partial class Pet {
         }
         var labels=ContextMenu.Items.OfType<MenuItem>().Select(item=>(string)item.Header);
         if(!CheckGreetings())return false;
-        if(!labels.SequenceEqual(new[]{"静音","设置","星光时钟 · 提醒与计时","置顶","散步","切换角色","退出","重启"}))return false;
+        if(!labels.SequenceEqual(new[]{"静音","设置","星光时钟 · 提醒与计时","置顶","散步","键鼠同步","切换角色","退出","重启"}))return false;
         foreach(string key in parties){
             SetParty(key);stage.Measure(new Size(Width,Height));stage.Arrange(new Rect(0,0,Width,Height));stage.UpdateLayout();
             if(actors[0].Portrait.Height!=(actors.Count==1?174:156))return false;

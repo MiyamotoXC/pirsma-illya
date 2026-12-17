@@ -1,0 +1,20 @@
+{
+  "illya": {
+    "chinY": 0.3157,
+    "faceCenterX": 0.5087,
+    "faceWidth": 0.419,
+    "eyeY": 0.2517
+  },
+  "kuro": {
+    "chinY": 0.3009,
+    "faceCenterX": 0.5064,
+    "faceWidth": 0.2252,
+    "eyeY": 0.2048
+  },
+  "miyu": {
+    "chinY": 0.2971,
+    "faceCenterX": 0.5009,
+    "faceWidth": 0.2053,
+    "eyeY": 0.2326
+  }
+}

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -9,8 +10,9 @@ using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 
-// 皮套人直播级键鼠同步融合模组：
-// 开启时自动置顶、隐藏原站姿双臂、按桌沿裁切下半身，让角色如主播般坐在桌前，用原画配色柔美仿真双手操作正对角色的平面键鼠
+// Bongo Cat 风格专属立绘键鼠同步动作模组：
+// 基于选定角色立绘自动定位下巴与脸部，让角色如参考图般探出小脑袋趴在 2.5D 透视书桌后，
+// 配猫耳鼠标垫、正对角色的透视键区与完整五指二次元小手（待机扒桌沿，敲键/握鼠实时动作），开启自动置顶。
 internal partial class Pet {
     [StructLayout(LayoutKind.Sequential)]
     struct NativePoint {
@@ -24,6 +26,13 @@ internal partial class Pet {
     [DllImport("user32.dll")]
     static extern short GetAsyncKeyState(int vKey);
 
+    sealed class DeskModuleConfig {
+        public double chinY { get; set; }
+        public double faceCenterX { get; set; }
+        public double faceWidth { get; set; }
+        public double eyeY { get; set; }
+    }
+
     bool inputSync;
     bool hasTopmostBackup;
     bool topmostBeforeSync;
@@ -33,76 +42,71 @@ internal partial class Pet {
     double syncHeadTilt;
     readonly bool[] prevKeyDown = new bool[256];
 
-    // 融合直播桌台与键鼠
+    Dictionary<string, DeskModuleConfig> deskModules = new Dictionary<string, DeskModuleConfig>();
+
+    // Bongo Cat 透视书桌与外设
     Canvas inputPad;
     string padActorId = "";
-    readonly Dictionary<int, Border> keyCapBorders = new Dictionary<int, Border>();
-    readonly Dictionary<int, TextBlock> keyCapTexts = new Dictionary<int, TextBlock>();
-    readonly Dictionary<int, Point> keyCapCenters = new Dictionary<int, Point>();
+    readonly Dictionary<string, Border> deskKeyCaps = new Dictionary<string, Border>();
+    readonly Dictionary<string, TextBlock> deskKeyLabels = new Dictionary<string, TextBlock>();
+    readonly Dictionary<string, Point> deskKeyCenters = new Dictionary<string, Point>();
     Border mouseLeftBtn, mouseRightBtn, mouseBody;
     TranslateTransform mouseSlide;
     double mouseOffsetX, mouseOffsetY;
     NativePoint lastCursorPos;
     bool hasLastCursor;
 
-    // 融合仿真双手（画面左侧=角色右手握鼠，画面右侧=角色左手敲键盘）
-    Canvas mouseHandVisual, kbHandVisual;
-    TranslateTransform mouseHandPos, kbHandPos;
-    RotateTransform kbHandRot;
-    Point kbRestPoint = new Point(142, 44);
-    Point kbTargetPoint = new Point(142, 44);
-    Point kbCurPoint = new Point(142, 44);
+    // 完整五指仿真双手（鼠标五指手 + 键盘待机扒桌沿手 / 敲键五指拍击手）
+    Canvas mouseHandVisual;
+    TranslateTransform mouseHandPos;
+    Canvas kbPeekHandVisual;   // 待机时扒在桌沿上的四指萌手
+    Canvas kbTapHandVisual;    // 敲键盘时伸出的完整五指拍击手
+    TranslateTransform kbTapPos;
+    RotateTransform kbTapRot;
+    Point kbRestPoint = new Point(162, 26);
+    Point kbTargetPoint = new Point(162, 26);
+    Point kbCurPoint = new Point(162, 26);
     double kbPressDepth;
     double mousePressDepth;
     double syncAnimPhase;
 
-    sealed class KeyDef {
-        public int Vk;
-        public string Label;
-        public double WidthUnits;
-        public KeyDef(int vk, string label, double w) {
-            Vk = vk; Label = label; WidthUnits = w;
-        }
-    }
-
-    // 正对角色方向的键盘布局：顶部近身侧为 Space 排，底部远离角色侧为数字 1~0 排，按角色面向视角镜像排布
-    static readonly KeyDef[][] PadRowsFacingRole = {
-        new[] {
-            new KeyDef(0xBE,".",1.5), new KeyDef(0xBC,",",1.4),
-            new KeyDef(0x20,"Space",5.5),
-            new KeyDef(0x12,"Alt",1.4), new KeyDef(0xA2,"Ctrl",1.6),
-        },
-        new[] {
-            new KeyDef(0x27,"→",1.1), new KeyDef(0x28,"↓",1.0), new KeyDef(0x25,"←",1.0),
-            new KeyDef(0x4D,"M",1.0), new KeyDef(0x4E,"N",1.0), new KeyDef(0x42,"B",1.0),
-            new KeyDef(0x56,"V",1.0), new KeyDef(0x43,"C",1.0), new KeyDef(0x58,"X",1.0),
-            new KeyDef(0x5A,"Z",1.0), new KeyDef(0xA0,"⇧",1.3),
-        },
-        new[] {
-            new KeyDef(0x26,"↑",1.4), new KeyDef(0xBA,";",1.0), new KeyDef(0x4C,"L",1.0),
-            new KeyDef(0x4B,"K",1.0), new KeyDef(0x4A,"J",1.0), new KeyDef(0x48,"H",1.0),
-            new KeyDef(0x47,"G",1.0), new KeyDef(0x46,"F",1.0), new KeyDef(0x44,"D",1.0),
-            new KeyDef(0x53,"S",1.0), new KeyDef(0x41,"A",1.0),
-        },
-        new[] {
-            new KeyDef(0x0D,"↵",1.4), new KeyDef(0x50,"P",1.0), new KeyDef(0x4F,"O",1.0),
-            new KeyDef(0x49,"I",1.0), new KeyDef(0x55,"U",1.0), new KeyDef(0x59,"Y",1.0),
-            new KeyDef(0x54,"T",1.0), new KeyDef(0x52,"R",1.0), new KeyDef(0x45,"E",1.0),
-            new KeyDef(0x57,"W",1.0), new KeyDef(0x51,"Q",1.0),
-        },
-        new[] {
-            new KeyDef(0x08,"←",1.4), new KeyDef(0x30,"0",1.0), new KeyDef(0x39,"9",1.0),
-            new KeyDef(0x38,"8",1.0), new KeyDef(0x37,"7",1.0), new KeyDef(0x36,"6",1.0),
-            new KeyDef(0x35,"5",1.0), new KeyDef(0x34,"4",1.0), new KeyDef(0x33,"3",1.0),
-            new KeyDef(0x32,"2",1.0), new KeyDef(0x31,"1",1.0),
-        },
+    // 全键盘常用按键 -> 10 个精致大透视键帽映射（确保任何按键都有精准对应高亮与小手拍击）
+    static readonly Dictionary<int, string> VkToDeskKey = new Dictionary<int, string> {
+        { 0x20, "Space" },
+        { 0xA0, "Shift" }, { 0xA1, "Shift" }, { 0xA2, "Shift" }, { 0x10, "Shift" }, { 0x11, "Shift" }, { 0x12, "Shift" },
+        { 0x51, "Q" }, { 0x31, "Q" }, { 0x09, "Q" }, { 0x1B, "Q" },
+        { 0x57, "W" }, { 0x32, "W" }, { 0x26, "W" },
+        { 0x45, "E" }, { 0x33, "E" }, { 0x49, "E" }, { 0x4F, "E" }, { 0x50, "E" }, { 0x38, "E" }, { 0x39, "E" }, { 0x30, "E" },
+        { 0x52, "R" }, { 0x34, "R" }, { 0x35, "R" }, { 0x54, "R" }, { 0x59, "R" }, { 0x55, "R" }, { 0x36, "R" }, { 0x37, "R" }, { 0x08, "R" },
+        { 0x41, "A" }, { 0x5A, "A" }, { 0x25, "A" }, { 0x14, "A" },
+        { 0x53, "S" }, { 0x58, "S" }, { 0x28, "S" },
+        { 0x44, "D" }, { 0x43, "D" }, { 0x4B, "D" }, { 0x4C, "D" }, { 0x27, "D" }, { 0xBA, "D" },
+        { 0x46, "F" }, { 0x47, "F" }, { 0x48, "F" }, { 0x4A, "F" }, { 0x56, "F" }, { 0x42, "F" }, { 0x4E, "F" }, { 0x4D, "F" }, { 0x0D, "F" }, { 0xBC, "F" }, { 0xBE, "F" },
     };
 
+    void LoadDeskModules() {
+        deskModules.Clear();
+        string path = System.IO.Path.Combine(home, "场景", "desk_modules.json");
+        if (!File.Exists(path)) return;
+        try {
+            var parsed = new JavaScriptSerializer().Deserialize<Dictionary<string, DeskModuleConfig>>(File.ReadAllText(path));
+            if (parsed != null) deskModules = parsed;
+        } catch (Exception) { }
+    }
+
+    DeskModuleConfig GetDeskConfig(Actor host) {
+        DeskModuleConfig cfg;
+        if (host != null && host.Person != null && deskModules.TryGetValue(host.Person.id, out cfg) && cfg != null && cfg.chinY > 0.15)
+            return cfg;
+        return new DeskModuleConfig { chinY = 0.31, faceCenterX = 0.5, faceWidth = 0.22, eyeY = 0.21 };
+    }
+
     void InitInputSyncPad() {
+        LoadDeskModules();
         if (inputPad != null) return;
         inputPad = new Canvas {
-            Width = 210,
-            Height = 82,
+            Width = 224,
+            Height = 98,
             IsHitTestVisible = false,
             ClipToBounds = false,
             Visibility = inputSync ? Visibility.Visible : Visibility.Collapsed,
@@ -112,249 +116,292 @@ internal partial class Pet {
         RebuildInputSyncPadVisuals();
     }
 
-    // 从角色原画自动采样衣袖主色与肤色，保证仿真手臂与角色立绘自然融合
-    static Color SampleBitmapRegionColor(BitmapSource bmp, double x0, double y0, double x1, double y1, Color fallback) {
-        if (bmp == null) return fallback;
-        try {
-            int w = bmp.PixelWidth, h = bmp.PixelHeight;
-            int sx = Math.Max(0, Math.Min(w - 1, (int)(w * x0)));
-            int sy = Math.Max(0, Math.Min(h - 1, (int)(h * y0)));
-            int rw = Math.Max(1, Math.Min(w - sx, (int)(w * (x1 - x0))));
-            int rh = Math.Max(1, Math.Min(h - sy, (int)(h * (y1 - y0))));
-            var cropped = new CroppedBitmap(bmp, new Int32Rect(sx, sy, rw, rh));
-            var fmt = new FormatConvertedBitmap(cropped, PixelFormats.Bgra32, null, 0);
-            byte[] pix = new byte[rw * rh * 4];
-            fmt.CopyPixels(pix, rw * 4, 0);
-            long sr = 0, sg = 0, sb = 0, cnt = 0;
-            for (int i = 0; i < pix.Length; i += 4) {
-                if (pix[i + 3] < 210) continue;
-                int lum = (pix[i + 2] * 3 + pix[i + 1] * 6 + pix[i]) / 10;
-                if (lum < 45) continue; // 跳过细线稿深色像素
-                sb += pix[i]; sg += pix[i + 1]; sr += pix[i + 2]; cnt++;
-            }
-            if (cnt > 12) return Color.FromRgb((byte)(sr / cnt), (byte)(sg / cnt), (byte)(sb / cnt));
-        } catch (Exception) { }
-        return fallback;
+    static Color MixColor(Color a, Color b, double ratio) {
+        return Color.FromRgb(
+            (byte)Math.Round(a.R * (1 - ratio) + b.R * ratio),
+            (byte)Math.Round(a.G * (1 - ratio) + b.G * ratio),
+            (byte)Math.Round(a.B * (1 - ratio) + b.B * ratio));
     }
 
-    // 构建正对角色方向的扁平直播桌面、左侧鼠标（角色右手）、右侧键盘（角色左手）以及与原画融合的柔美仿真双手
     void RebuildInputSyncPadVisuals() {
         if (inputPad == null) return;
         inputPad.Children.Clear();
-        keyCapBorders.Clear();
-        keyCapTexts.Clear();
-        keyCapCenters.Clear();
+        deskKeyCaps.Clear();
+        deskKeyLabels.Clear();
+        deskKeyCenters.Clear();
 
         Actor host = actors.Count > 0 ? actors[0] : null;
         padActorId = host != null && host.Person != null ? host.Person.id : "";
 
+        Color accent = ParseColor(theme != null ? theme.accent : "#C83A77", Color.FromRgb(200, 58, 119));
         Color bg = ParseColor(theme != null ? theme.bubbleBg : "#FFF8FB", Color.FromRgb(255, 248, 251));
         Color bd = ParseColor(theme != null ? theme.bubbleBorder : "#DEABC2", Color.FromRgb(222, 171, 194));
-        Color accent = ParseColor(theme != null ? theme.accent : "#C83A77", Color.FromRgb(200, 58, 119));
         Color txt = ParseColor(theme != null ? theme.text : "#5E354E", Color.FromRgb(94, 53, 78));
 
-        // 采样角色真实衣服主色用于袖口，肤色采用柔和通透的二次元白皙肤色（避免误采刘海阴影）
-        Color sleeveCol = host != null ? SampleBitmapRegionColor(host.Still, 0.42, 0.46, 0.58, 0.56, bg) : bg;
-        Color skinCol = Color.FromRgb(255, 236, 226);
+        Color deskTopLight = MixColor(accent, Colors.White, 0.52);
+        Color deskTopDark = MixColor(accent, Color.FromRgb(85, 38, 65), 0.28);
+        Color deskSideCol = MixColor(accent, Color.FromRgb(55, 25, 45), 0.42);
+        Color lineCol = Color.FromRgb(72, 42, 56);
+        Brush lineBrush = new SolidColorBrush(lineCol);
+        Brush skinBrush = new SolidColorBrush(Color.FromRgb(255, 236, 226));
+        Brush frillBrush = new SolidColorBrush(Color.FromRgb(255, 250, 252));
 
-        Brush deskBrush = new SolidColorBrush(Color.FromArgb(248, bg.R, bg.G, bg.B));
-        Brush padBdBrush = new SolidColorBrush(bd);
-        Brush keyBgBrush = new SolidColorBrush(Color.FromArgb(250, 255, 255, 255));
-        Brush txtBrush = new SolidColorBrush(txt);
+        // 1. 2.5D 斜透视 Bongo Cat 书桌（左上->右上微倾桌沿，左下->右下立体厚度边）
+        // 顶面四角：TL(32, 8), TR(216, 26), BR(194, 78), BL(6, 56)
+        var topGrad = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+        topGrad.GradientStops.Add(new GradientStop(deskTopDark, 0));
+        topGrad.GradientStops.Add(new GradientStop(deskTopLight, 0.72));
+        topGrad.GradientStops.Add(new GradientStop(MixColor(deskTopLight, Colors.White, 0.25), 1));
 
-        // 0. 扁平直播桌台（带轻微底边厚度，像主播面前的真实桌面）
-        var deskLip = new Border {
-            Width = 210, Height = 75, CornerRadius = new CornerRadius(12),
-            Background = new SolidColorBrush(bd),
-            Effect = new DropShadowEffect { BlurRadius = 10, ShadowDepth = 2, Opacity = 0.22, Color = Color.FromRgb(55, 38, 65) },
+        var deskFront = new Polygon {
+            Points = new PointCollection { new Point(6, 56), new Point(194, 78), new Point(192, 92), new Point(4, 69) },
+            Fill = new SolidColorBrush(deskSideCol),
+            Stroke = lineBrush, StrokeThickness = 1.5, StrokeLineJoin = PenLineJoin.Round,
         };
-        Canvas.SetLeft(deskLip, 0); Canvas.SetTop(deskLip, 7);
-        inputPad.Children.Add(deskLip);
-
-        var desk = new Border {
-            Width = 210, Height = 72, CornerRadius = new CornerRadius(12),
-            Background = deskBrush, BorderBrush = padBdBrush, BorderThickness = new Thickness(1.3),
+        var deskRightSide = new Polygon {
+            Points = new PointCollection { new Point(194, 78), new Point(216, 26), new Point(214, 39), new Point(192, 92) },
+            Fill = new SolidColorBrush(MixColor(deskSideCol, Colors.Black, 0.22)),
+            Stroke = lineBrush, StrokeThickness = 1.5, StrokeLineJoin = PenLineJoin.Round,
         };
-        Canvas.SetLeft(desk, 0); Canvas.SetTop(desk, 5);
-        inputPad.Children.Add(desk);
-
-        // 1. 画面左侧（角色右手侧）：鼠标垫 + 正对角色方向的鼠标（掌托朝上近角色，左右键朝下向桌外）
-        var mousePad = new Border {
-            Width = 46, Height = 62, CornerRadius = new CornerRadius(9),
-            Background = new SolidColorBrush(Color.FromArgb(115, bd.R, bd.G, bd.B)),
-            BorderBrush = padBdBrush, BorderThickness = new Thickness(0.9), ClipToBounds = true,
+        var deskSurface = new Polygon {
+            Points = new PointCollection { new Point(32, 8), new Point(216, 26), new Point(194, 78), new Point(6, 56) },
+            Fill = topGrad,
+            Stroke = lineBrush, StrokeThickness = 1.6, StrokeLineJoin = PenLineJoin.Round,
+            Effect = new DropShadowEffect { BlurRadius = 10, ShadowDepth = 3, Opacity = 0.24, Color = Color.FromRgb(45, 25, 45) },
         };
-        var mouseCanvas = new Canvas { Width = 44, Height = 60 };
+        inputPad.Children.Add(deskFront);
+        inputPad.Children.Add(deskRightSide);
+        inputPad.Children.Add(deskSurface);
+
+        // 2. 猫耳造型鼠标垫（圆润猫脸 + 两只对称小猫耳 + 可爱白色猫胡须，呼应参考图）
+        Color padCol = MixColor(bg, accent, 0.16);
+        var catPad = new System.Windows.Shapes.Path {
+            Data = Geometry.Parse("M 64,34 C 66,22 104,22 107,36 C 110,48 103,55 96,55 L 101,62 L 90,57 C 85,58 78,57 74,56 L 63,60 L 68,52 C 62,48 61,40 64,34 Z"),
+            Fill = new SolidColorBrush(padCol),
+            Stroke = new SolidColorBrush(Color.FromArgb(170, 255, 255, 255)),
+            StrokeThickness = 1.2,
+            StrokeLineJoin = PenLineJoin.Round,
+        };
+        inputPad.Children.Add(catPad);
+        Brush whiskerBrush = new SolidColorBrush(Color.FromArgb(190, 255, 255, 255));
+        foreach (string wPath in new[] { "M 64,39 L 70,40", "M 64,44 L 70,44", "M 100,42 L 106,41", "M 99,47 L 105,46" }) {
+            inputPad.Children.Add(new System.Windows.Shapes.Path {
+                Data = Geometry.Parse(wPath), Stroke = whiskerBrush, StrokeThickness = 1.1, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+            });
+        }
+
+        // 3. 透视平面小鼠标（放在猫耳鼠标垫中央，正对角色方向：掌托朝上、左右键朝下）
         mouseSlide = new TranslateTransform(0, 0);
-
-        var mouseGrid = new Grid { Width = 26, Height = 38 };
-        mouseGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(21) }); // 掌托近角色
-        mouseGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(17) }); // 左右键朝外
+        var mouseGrid = new Grid { Width = 24, Height = 30 };
+        mouseGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(16) });
+        mouseGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(14) });
         mouseGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         mouseGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        var palm = new Border { CornerRadius = new CornerRadius(11, 11, 0, 0), Background = keyBgBrush };
-        Grid.SetRow(palm, 0); Grid.SetColumnSpan(palm, 2);
-
+        Brush mouseBase = new SolidColorBrush(Color.FromRgb(235, 245, 255));
+        var mPalm = new Border { CornerRadius = new CornerRadius(10, 10, 0, 0), Background = mouseBase };
+        Grid.SetRow(mPalm, 0); Grid.SetColumnSpan(mPalm, 2);
         mouseRightBtn = new Border {
-            CornerRadius = new CornerRadius(0, 0, 0, 9), Background = keyBgBrush,
-            BorderBrush = padBdBrush, BorderThickness = new Thickness(0, 0.8, 0.6, 0),
+            CornerRadius = new CornerRadius(0, 0, 0, 9), Background = mouseBase,
+            BorderBrush = new SolidColorBrush(bd), BorderThickness = new Thickness(0, 0.8, 0.6, 0),
         };
         Grid.SetRow(mouseRightBtn, 1); Grid.SetColumn(mouseRightBtn, 0);
-
         mouseLeftBtn = new Border {
-            CornerRadius = new CornerRadius(0, 0, 9, 0), Background = keyBgBrush,
-            BorderBrush = padBdBrush, BorderThickness = new Thickness(0.6, 0.8, 0, 0),
+            CornerRadius = new CornerRadius(0, 0, 9, 0), Background = mouseBase,
+            BorderBrush = new SolidColorBrush(bd), BorderThickness = new Thickness(0.6, 0.8, 0, 0),
         };
         Grid.SetRow(mouseLeftBtn, 1); Grid.SetColumn(mouseLeftBtn, 1);
-
-        var wheel = new Border {
-            Width = 2.8, Height = 6.5, CornerRadius = new CornerRadius(1.4),
-            Background = padBdBrush, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        };
+        var wheel = new Border { Width = 2.6, Height = 5.5, CornerRadius = new CornerRadius(1.3), Background = new SolidColorBrush(accent), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         Grid.SetRow(wheel, 1); Grid.SetColumnSpan(wheel, 2);
-
-        mouseGrid.Children.Add(palm);
+        mouseGrid.Children.Add(mPalm);
         mouseGrid.Children.Add(mouseRightBtn);
         mouseGrid.Children.Add(mouseLeftBtn);
         mouseGrid.Children.Add(wheel);
 
+        var mTransform = new TransformGroup();
+        mTransform.Children.Add(new RotateTransform(14, 12, 15));
+        mTransform.Children.Add(mouseSlide);
         mouseBody = new Border {
-            Width = 28, Height = 40, CornerRadius = new CornerRadius(11),
-            BorderBrush = padBdBrush, BorderThickness = new Thickness(1.1),
-            Background = keyBgBrush, Child = mouseGrid, RenderTransform = mouseSlide,
+            Width = 26, Height = 32, CornerRadius = new CornerRadius(11),
+            Background = mouseBase, BorderBrush = lineBrush, BorderThickness = new Thickness(1.2),
+            Child = mouseGrid, RenderTransform = mTransform,
         };
-        Canvas.SetLeft(mouseBody, 8); Canvas.SetTop(mouseBody, 10);
-        mouseCanvas.Children.Add(mouseBody);
-        mousePad.Child = mouseCanvas;
-        Canvas.SetLeft(mousePad, 6); Canvas.SetTop(mousePad, 10);
-        inputPad.Children.Add(mousePad);
+        Canvas.SetLeft(mouseBody, 73); Canvas.SetTop(mouseBody, 27);
+        inputPad.Children.Add(mouseBody);
 
-        // 2. 画面右侧（角色左手侧）：正对角色方向的扁平迷你键盘
-        const double kbLeft = 56;
-        const double kbTop = 10;
-        var kbBorder = new Border {
-            Width = 148, Height = 62, CornerRadius = new CornerRadius(9),
-            Background = new SolidColorBrush(Color.FromArgb(100, bd.R, bd.G, bd.B)),
-            BorderBrush = padBdBrush, BorderThickness = new Thickness(0.9),
+        // 4. 正对角色方向的斜透视大键帽区（参考图同款清晰 3 排：Shift/Space、F D S A、R E W Q）
+        Brush keyBg = new SolidColorBrush(MixColor(bg, Colors.White, 0.62));
+        Brush keyTxt = new SolidColorBrush(txt);
+        Action<string, double, double, double, double> addKey = (id, x, y, w, h) => {
+            var tb = new TextBlock {
+                Text = id, FontSize = id.Length > 1 ? 6.6 : 8.2, FontWeight = FontWeights.SemiBold,
+                Foreground = keyTxt, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                TextAlignment = TextAlignment.Center,
+            };
+            var tg = new TransformGroup();
+            tg.Children.Add(new SkewTransform(-20, 5.5));
+            var tr = new TranslateTransform(0, 0);
+            tg.Children.Add(tr);
+            var cap = new Border {
+                Width = w, Height = h, CornerRadius = new CornerRadius(3.5),
+                Background = keyBg, BorderBrush = lineBrush, BorderThickness = new Thickness(1.0),
+                Child = tb, RenderTransform = tg, Tag = tr,
+            };
+            Canvas.SetLeft(cap, x); Canvas.SetTop(cap, y);
+            inputPad.Children.Add(cap);
+            deskKeyCaps[id] = cap;
+            deskKeyLabels[id] = tb;
+            deskKeyCenters[id] = new Point(x + w * 0.45, y + h * 0.55);
         };
-        Canvas.SetLeft(kbBorder, kbLeft); Canvas.SetTop(kbBorder, kbTop);
-        inputPad.Children.Add(kbBorder);
 
-        const double unitW = 10.6;
-        const double gap = 1.4;
-        const double keyH = 9.8;
-        double curY = kbTop + 3.5;
-        foreach (var row in PadRowsFacingRole) {
-            double curX = kbLeft + 4;
-            foreach (var k in row) {
-                double kw = k.WidthUnits * unitW + (k.WidthUnits > 1.2 ? (k.WidthUnits - 1) * gap : 0);
-                var tb = new TextBlock {
-                    Text = k.Label,
-                    FontSize = k.Label.Length > 1 ? 6.0 : 6.9,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = txtBrush,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                };
-                var cap = new Border {
-                    Width = kw, Height = keyH, CornerRadius = new CornerRadius(2.6),
-                    Background = keyBgBrush, BorderBrush = padBdBrush, BorderThickness = new Thickness(0.75),
-                    Child = tb, RenderTransform = new TranslateTransform(0, 0),
-                };
-                Canvas.SetLeft(cap, curX); Canvas.SetTop(cap, curY);
-                inputPad.Children.Add(cap);
-                keyCapBorders[k.Vk] = cap;
-                keyCapTexts[k.Vk] = tb;
-                keyCapCenters[k.Vk] = new Point(curX + kw * 0.5, curY + keyH * 0.5);
-                curX += kw + gap;
-            }
-            curY += keyH + 1.5;
-        }
-        Point wasd;
-        if (keyCapCenters.TryGetValue(0x57, out wasd)) kbRestPoint = kbTargetPoint = kbCurPoint = wasd;
+        // 顶排（近角色）：Shift / Space
+        addKey("Shift", 125, 25, 32, 11.5);
+        addKey("Space", 161, 29, 36, 11.5);
+        // 中排（正对角色镜像：F D S A）
+        addKey("F", 121, 39, 17, 11);
+        addKey("D", 141, 41, 17, 11);
+        addKey("S", 161, 43, 17, 11);
+        addKey("A", 181, 45, 17, 11);
+        // 底排（远角色镜像：R E W Q）
+        addKey("R", 113, 53, 17, 11);
+        addKey("E", 133, 55, 17, 11);
+        addKey("W", 153, 57, 17, 11);
+        addKey("Q", 173, 59, 17, 11);
 
-        // 3. 精致圆润 Q 版萌手（Bongo Cat / CatTuber 融合风格，带柔和落地投影，无割裂假胳膊）
-        Brush lineBrush = new SolidColorBrush(Color.FromRgb(118, 82, 96));
-        Brush skinBrush = new SolidColorBrush(skinCol);
-        Brush cuffBrush = new SolidColorBrush(accent);
-        Brush sleeveBrush = new SolidColorBrush(sleeveCol);
+        kbRestPoint = new Point(162, 26);
+        kbTargetPoint = kbCurPoint = kbRestPoint;
 
-        mouseHandPos = new TranslateTransform(29, 32);
-        mouseHandVisual = BuildCuteHandVisual(skinBrush, sleeveBrush, lineBrush, cuffBrush, true);
+        // 5. 完整五指二次元仿真小手
+        // (a) 画面左侧：角色右手（带蕾丝荷叶边袖口 + 完整 5 根弯曲手指紧握鼠标）
+        mouseHandPos = new TranslateTransform(86, 34);
+        mouseHandVisual = BuildFiveFingerMouseHand(skinBrush, frillBrush, lineBrush, new SolidColorBrush(accent));
         mouseHandVisual.RenderTransform = mouseHandPos;
         inputPad.Children.Add(mouseHandVisual);
 
-        kbHandPos = new TranslateTransform(kbCurPoint.X, kbCurPoint.Y);
-        kbHandRot = new RotateTransform(0);
-        var kbGroup = new TransformGroup();
-        kbGroup.Children.Add(kbHandRot);
-        kbGroup.Children.Add(kbHandPos);
-        kbHandVisual = BuildCuteHandVisual(skinBrush, sleeveBrush, lineBrush, cuffBrush, false);
-        kbHandVisual.RenderTransform = kbGroup;
-        inputPad.Children.Add(kbHandVisual);
+        // (b) 画面右侧：待机时扒在桌沿上的 4 指萌手（参考图同款！）
+        kbPeekHandVisual = BuildDeskEdgePeekHand(skinBrush, lineBrush);
+        Canvas.SetLeft(kbPeekHandVisual, 152);
+        Canvas.SetTop(kbPeekHandVisual, 15);
+        inputPad.Children.Add(kbPeekHandVisual);
+
+        // (c) 画面右侧：敲击键盘时探出的完整五指拍击手（平时隐藏，按键时精准飞到对应键帽上！）
+        kbTapPos = new TranslateTransform(kbCurPoint.X, kbCurPoint.Y);
+        kbTapRot = new RotateTransform(0);
+        var tapGroup = new TransformGroup();
+        tapGroup.Children.Add(kbTapRot);
+        tapGroup.Children.Add(kbTapPos);
+        kbTapHandVisual = BuildFiveFingerKeyHand(skinBrush, frillBrush, lineBrush, new SolidColorBrush(accent));
+        kbTapHandVisual.RenderTransform = tapGroup;
+        kbTapHandVisual.Visibility = Visibility.Collapsed;
+        inputPad.Children.Add(kbTapHandVisual);
 
         UpdateSimulatedHands(0);
         LayoutInputSyncPad();
     }
 
-    static Canvas BuildCuteHandVisual(Brush skin, Brush sleeve, Brush outline, Brush cuffAccent, bool isMouseHand) {
-        var hand = new Canvas {
-            Width = 22, Height = 22,
-            Effect = new DropShadowEffect { BlurRadius = 4, ShadowDepth = 1.5, Opacity = 0.22, Color = Color.FromRgb(55, 35, 60) },
+    // 完整五指二次元握鼠标小手（带荷叶边袖口 + 大拇指、食指、中指、无名指、小指 5 指清晰）
+    static Canvas BuildFiveFingerMouseHand(Brush skin, Brush frill, Brush outline, Brush ribbon) {
+        var c = new Canvas {
+            Width = 44, Height = 44,
+            Effect = new DropShadowEffect { BlurRadius = 4, ShadowDepth = 1.5, Opacity = 0.2, Color = Color.FromRgb(50, 28, 45) },
         };
-        // 圆润小袖边（紧贴手腕上方，与角色衣服主色呼应）
-        var wrist = new Border {
-            Width = 14, Height = 7, CornerRadius = new CornerRadius(5, 5, 2, 2),
-            Background = sleeve, BorderBrush = outline, BorderThickness = new Thickness(1.1),
+        // 荷叶边蕾丝袖口（斜向右上方连接桌沿后方）
+        var cuff = new System.Windows.Shapes.Path {
+            Data = Geometry.Parse("M 10,-16 Q 16,-20 22,-13 Q 27,-9 22,-3 Q 18,1 12,-2 Q 6,-6 10,-16 Z"),
+            Fill = frill, Stroke = outline, StrokeThickness = 1.2,
         };
-        Canvas.SetLeft(wrist, -7); Canvas.SetTop(wrist, -12.5);
-        hand.Children.Add(wrist);
+        var bow = new Border { Width = 14, Height = 3.5, CornerRadius = new CornerRadius(1.8), Background = ribbon, RenderTransform = new RotateTransform(32) };
+        Canvas.SetLeft(bow, 8); Canvas.SetTop(bow, -11);
+        // 手背与手腕
+        var palm = new System.Windows.Shapes.Path {
+            Data = Geometry.Parse("M 10,-8 Q 18,-4 15,5 Q 11,11 1,10 Q -8,8 -8,1 Q -6,-7 10,-8 Z"),
+            Fill = skin, Stroke = outline, StrokeThickness = 1.25,
+        };
+        // 5 根自然弯曲手指（从右到左：大拇指、食指、中指、无名指、小指，食指/中指搭在鼠标左右键）
+        string[] fingers = {
+            "M 12,1 Q 17,4 16,10 Q 13,13 10,9 Q 9,5 12,1 Z",          // 大拇指
+            "M 6,5 Q 10,10 8,17 Q 4,19 2,14 Q 2,9 6,5 Z",             // 食指（左键）
+            "M 0,6 Q 4,12 2,18 Q -2,20 -4,15 Q -4,9 0,6 Z",           // 中指（右键）
+            "M -5,5 Q -2,11 -4,16 Q -7,17 -9,13 Q -9,8 -5,5 Z",       // 无名指
+            "M -8,2 Q -6,7 -8,12 Q -11,13 -12,9 Q -12,5 -8,2 Z",      // 小指
+        };
+        c.Children.Add(cuff);
+        c.Children.Add(bow);
+        c.Children.Add(palm);
+        foreach (string f in fingers) {
+            c.Children.Add(new System.Windows.Shapes.Path { Data = Geometry.Parse(f), Fill = skin, Stroke = outline, StrokeThickness = 1.1 });
+        }
+        return c;
+    }
 
-        var cuff = new Border {
-            Width = 14, Height = 3.2, CornerRadius = new CornerRadius(1.6),
-            Background = cuffAccent, BorderBrush = outline, BorderThickness = new Thickness(0.9),
-        };
-        Canvas.SetLeft(cuff, -7); Canvas.SetTop(cuff, -8.2);
-        hand.Children.Add(cuff);
+    // 待机时轻轻扒在桌沿上的可爱四指小手（顺着 2.5D 斜桌沿微微右倾）
+    static Canvas BuildDeskEdgePeekHand(Brush skin, Brush outline) {
+        var c = new Canvas { Width = 32, Height = 16, RenderTransform = new RotateTransform(5.8) };
+        double[] xs = { 0, 5.2, 10.4, 15.6 };
+        double[] ys = { 1.4, 0.4, 0.8, 2.2 };
+        for (int i = 0; i < 4; i++) {
+            var finger = new Ellipse {
+                Width = 6.0, Height = 9.0, Fill = skin, Stroke = outline, StrokeThickness = 1.15,
+                RenderTransform = new RotateTransform(-8 + i * 4.5),
+            };
+            Canvas.SetLeft(finger, xs[i]); Canvas.SetTop(finger, ys[i]);
+            c.Children.Add(finger);
+        }
+        return c;
+    }
 
-        // 圆润 Q 版小手掌
-        var palm = new Ellipse {
-            Width = isMouseHand ? 17 : 15.5,
-            Height = isMouseHand ? 14.5 : 13.5,
-            Fill = skin, Stroke = outline, StrokeThickness = 1.2,
+    // 敲键盘时伸出的完整五指拍击小手（清晰五指 + 荷叶边袖口）
+    static Canvas BuildFiveFingerKeyHand(Brush skin, Brush frill, Brush outline, Brush ribbon) {
+        var c = new Canvas {
+            Width = 42, Height = 42,
+            Effect = new DropShadowEffect { BlurRadius = 4, ShadowDepth = 1.5, Opacity = 0.2, Color = Color.FromRgb(50, 28, 45) },
         };
-        Canvas.SetLeft(palm, isMouseHand ? -8.5 : -7.75);
-        Canvas.SetTop(palm, -6.5);
-        hand.Children.Add(palm);
-
-        // 柔和可爱双指垫
-        var f1 = new Ellipse { Width = 4.6, Height = 5.6, Fill = skin, Stroke = outline, StrokeThickness = 0.95 };
-        var f2 = new Ellipse { Width = 4.6, Height = 5.6, Fill = skin, Stroke = outline, StrokeThickness = 0.95 };
-        Canvas.SetLeft(f1, -4.8); Canvas.SetTop(f1, 2.5);
-        Canvas.SetLeft(f2, 0.4); Canvas.SetTop(f2, 2.5);
-        hand.Children.Add(f1);
-        hand.Children.Add(f2);
-        return hand;
+        var cuff = new System.Windows.Shapes.Path {
+            Data = Geometry.Parse("M -16,-14 Q -10,-19 -4,-13 Q 1,-8 -4,-2 Q -10,1 -16,-4 Q -20,-9 -16,-14 Z"),
+            Fill = frill, Stroke = outline, StrokeThickness = 1.2,
+        };
+        var bow = new Border { Width = 13, Height = 3.5, CornerRadius = new CornerRadius(1.8), Background = ribbon, RenderTransform = new RotateTransform(-26) };
+        Canvas.SetLeft(bow, -14); Canvas.SetTop(bow, -8);
+        var palm = new System.Windows.Shapes.Path {
+            Data = Geometry.Parse("M -8,-8 Q 4,-9 9,-1 Q 10,7 1,10 Q -9,9 -10,1 Q -11,-5 -8,-8 Z"),
+            Fill = skin, Stroke = outline, StrokeThickness = 1.25,
+        };
+        string[] fingers = {
+            "M -10,0 Q -14,5 -12,10 Q -9,12 -6,8 Q -6,4 -10,0 Z",     // 大拇指
+            "M -5,5 Q -7,12 -4,17 Q -1,18 1,13 Q 1,8 -5,5 Z",         // 食指
+            "M 0,6 Q -1,13 2,18 Q 5,19 7,13 Q 6,8 0,6 Z",             // 中指
+            "M 5,5 Q 5,11 8,15 Q 11,16 12,11 Q 10,7 5,5 Z",           // 无名指
+            "M 8,2 Q 9,7 11,11 Q 14,11 14,7 Q 12,4 8,2 Z",            // 小指
+        };
+        c.Children.Add(cuff);
+        c.Children.Add(bow);
+        c.Children.Add(palm);
+        foreach (string f in fingers) {
+            c.Children.Add(new System.Windows.Shapes.Path { Data = Geometry.Parse(f), Fill = skin, Stroke = outline, StrokeThickness = 1.1 });
+        }
+        return c;
     }
 
     void UpdateSimulatedHands(double breathOffset) {
-        if (mouseHandVisual == null || kbHandVisual == null) return;
-        // 1. 画面左侧（角色右手）：紧握平面小鼠标，随鼠标移动与点击实时下压
-        double mx = 6 + 8 + 14 + mouseOffsetX;
-        double my = 10 + 10 + 17 + mouseOffsetY + mousePressDepth * 2.2 + breathOffset * 0.35;
-        mouseHandPos.X = mx;
-        mouseHandPos.Y = my;
+        if (mouseHandVisual == null || kbPeekHandVisual == null || kbTapHandVisual == null) return;
+        // 1. 鼠标五指手：紧贴小鼠标同步滑行与点击下压
+        mouseHandPos.X = 86 + mouseOffsetX;
+        mouseHandPos.Y = 31 + mouseOffsetY + mousePressDepth * 2.6 + breathOffset * 0.35;
 
-        // 2. 画面右侧（角色左手）：精准滑向正在按下的键帽上方轻拍下压
-        double kx = kbCurPoint.X;
-        double ky = kbCurPoint.Y - 3.5 + kbPressDepth * 4.0 + (1 - kbPressDepth) * breathOffset;
-        kbHandPos.X = kx;
-        kbHandPos.Y = ky;
-        kbHandRot.Angle = Math.Max(-14, Math.Min(14, (kx - 140) * 0.18));
+        // 2. 键盘手：敲键时显示完整五指拍击手在目标键帽上拍击；待机时显示四指萌手轻扒桌沿！
+        bool tapping = kbPressDepth > 0.08;
+        kbTapHandVisual.Visibility = tapping ? Visibility.Visible : Visibility.Collapsed;
+        kbPeekHandVisual.Visibility = tapping ? Visibility.Collapsed : Visibility.Visible;
+        if (tapping) {
+            kbTapPos.X = kbCurPoint.X;
+            kbTapPos.Y = kbCurPoint.Y - 9.0 + kbPressDepth * 4.5;
+            kbTapRot.Angle = Math.Max(-14, Math.Min(14, (kbCurPoint.X - 152) * 0.16));
+        } else {
+            Canvas.SetTop(kbPeekHandVisual, 15 + breathOffset * 0.45);
+        }
     }
 
-    // 随桌宠缩放将直播桌架在角色胸下/腰部（54% 处），完美露出头部、领口与上半身并裁切桌底下半身
+    // 读取该角色的 desk_modules.json 下巴精准坐标，将 2.5D 透视书桌紧贴下巴下方并沿斜桌沿精准裁切身体
     void LayoutInputSyncPad() {
         if (inputPad == null) return;
         bool active = inputSync && !preview && audition == null && actors.Count > 0;
@@ -367,21 +414,34 @@ internal partial class Pet {
         var host = actors[0];
         if (host.Person != null && host.Person.id != padActorId) RebuildInputSyncPadVisuals();
 
-        double scale = Math.Max(0.68, Math.Min(1.65, host.Portrait.Width / 206.0));
+        var cfg = GetDeskConfig(host);
+        double scale = Math.Max(0.72, Math.Min(1.75, host.Portrait.Width / 192.0));
         inputPad.RenderTransformOrigin = new Point(0.5, 0.0);
         inputPad.RenderTransform = new ScaleTransform(scale, scale);
 
+        // 桌沿精准贴在角色下巴/小嘴正下方（chinY），只露可爱脑袋探出桌沿，彻底告别任何肩膀/手臂割裂！
         double portraitTop = host.Anchor.Y - host.Portrait.Height * 0.5;
-        double deskY = portraitTop + host.Portrait.Height * 0.54;
-        double left = host.Anchor.X - inputPad.Width * 0.5;
-        Canvas.SetLeft(inputPad, Math.Max(2, Math.Min(Width - inputPad.Width - 2, left)));
-        Canvas.SetTop(inputPad, Math.Max(4, Math.Min(Height - inputPad.Height * scale - 2, deskY)));
+        double chinScreenY = portraitTop + host.Portrait.Height * cfg.chinY;
+        double deskY = chinScreenY - 19 * scale;
+        double faceScreenX = (host.Anchor.X - host.Portrait.Width * 0.5) + host.Portrait.Width * cfg.faceCenterX;
+        double left = faceScreenX - inputPad.Width * 0.62;
+        left = Math.Max(2, Math.Min(Width - inputPad.Width - 2, left));
+        deskY = Math.Max(4, Math.Min(Height - inputPad.Height * scale - 2, deskY));
+        Canvas.SetLeft(inputPad, left);
+        Canvas.SetTop(inputPad, deskY);
 
-        double clipH = Math.Max(10, (deskY + 12 * scale) - portraitTop);
-        host.Portrait.Clip = new RectangleGeometry(new Rect(0, 0, host.Portrait.Width, clipH));
+        // 沿 2.5D 桌沿后缘做斜边裁切，保证角色脑袋干净趴在桌沿后面，桌底绝不露身子或腿！
+        double relYLeft = Math.Max(4, (deskY + 12 * scale) - portraitTop);
+        double relYRight = Math.Max(4, (deskY + 27 * scale) - portraitTop);
+        double w = host.Portrait.Width;
+        var clipFig = new PathFigure { StartPoint = new Point(0, 0), IsClosed = true };
+        clipFig.Segments.Add(new LineSegment(new Point(w, 0), true));
+        clipFig.Segments.Add(new LineSegment(new Point(w, relYRight), true));
+        clipFig.Segments.Add(new LineSegment(new Point(0, relYLeft), true));
+        host.Portrait.Clip = new PathGeometry(new[] { clipFig });
     }
 
-    // 开启键鼠同步模式：自动置顶，关闭散步、特殊动作与语音，专心进入直播键鼠融合状态
+    // 开启键鼠同步模式：自动置顶，关闭散步、特殊动作与语音，专心进入 Bongo Cat 趴桌状态
     void SetInputSync(bool enabled) {
         inputSync = enabled;
         if (enabled) {
@@ -429,103 +489,102 @@ internal partial class Pet {
         double safeDt = Math.Max(0.004, Math.Min(0.1, dt));
         syncAnimPhase += safeDt;
         double decay = Math.Exp(-safeDt / 0.12);
-        syncLeftArm *= decay;
-        syncRightArm *= decay;
         syncHeadBounce *= decay;
         syncHeadTilt *= decay;
 
         Color accent = ParseColor(theme != null ? theme.accent : "#C83A77", Color.FromRgb(200, 58, 119));
+        Color bg = ParseColor(theme != null ? theme.bubbleBg : "#FFF8FB", Color.FromRgb(255, 248, 251));
         Color txt = ParseColor(theme != null ? theme.text : "#5E354E", Color.FromRgb(94, 53, 78));
         Brush activeBg = new SolidColorBrush(accent);
-        Brush normalBg = new SolidColorBrush(Color.FromArgb(250, 255, 255, 255));
+        Brush normalBg = new SolidColorBrush(MixColor(bg, Colors.White, 0.55));
         Brush activeFg = Brushes.White;
         Brush normalFg = new SolidColorBrush(txt);
 
+        var activeDeskKeys = new HashSet<string>();
         bool anyKeyDown = false;
         bool anyKeyEdge = false;
         Point latestKeyCenter = kbTargetPoint;
 
-        foreach (var kv in keyCapBorders) {
+        foreach (var kv in VkToDeskKey) {
             int vk = kv.Key;
             bool down = (GetAsyncKeyState(vk) & 0x8000) != 0;
             bool edge = down && !prevKeyDown[vk];
             prevKeyDown[vk] = down;
-
-            var cap = kv.Value;
-            var tb = keyCapTexts[vk];
-            var tr = (TranslateTransform)cap.RenderTransform;
             if (down) {
-                cap.Background = activeBg;
-                tb.Foreground = activeFg;
-                tr.Y = 1.3;
+                activeDeskKeys.Add(kv.Value);
                 anyKeyDown = true;
-                if (edge || !anyKeyEdge) latestKeyCenter = keyCapCenters[vk];
-            } else {
-                cap.Background = normalBg;
-                tb.Foreground = normalFg;
-                tr.Y = 0;
+                Point pt;
+                if (deskKeyCenters.TryGetValue(kv.Value, out pt) && (edge || !anyKeyEdge))
+                    latestKeyCenter = pt;
             }
             if (edge) {
                 anyKeyEdge = true;
-                latestKeyCenter = keyCapCenters[vk];
+                Point pt;
+                if (deskKeyCenters.TryGetValue(kv.Value, out pt)) latestKeyCenter = pt;
             }
+        }
+
+        foreach (var kv in deskKeyCaps) {
+            bool on = activeDeskKeys.Contains(kv.Key);
+            kv.Value.Background = on ? activeBg : normalBg;
+            deskKeyLabels[kv.Key].Foreground = on ? activeFg : normalFg;
+            var tr = kv.Value.Tag as TranslateTransform;
+            if (tr != null) tr.Y = on ? 1.6 : 0;
         }
 
         if (anyKeyDown) {
             kbTargetPoint = latestKeyCenter;
-            kbPressDepth = Math.Min(1.0, kbPressDepth + safeDt * 18.0);
+            kbPressDepth = Math.Min(1.0, kbPressDepth + safeDt * 22.0);
         } else {
-            kbPressDepth = Math.Max(0.0, kbPressDepth - safeDt * 10.0);
-            kbTargetPoint = new Point(
-                kbTargetPoint.X + (kbRestPoint.X - kbTargetPoint.X) * Math.Min(1.0, safeDt * 3.5),
-                kbTargetPoint.Y + (kbRestPoint.Y - kbTargetPoint.Y) * Math.Min(1.0, safeDt * 3.5));
+            kbPressDepth = Math.Max(0.0, kbPressDepth - safeDt * 11.0);
         }
 
-        double handFollow = 1.0 - Math.Exp(-safeDt / 0.032);
+        double handFollow = 1.0 - Math.Exp(-safeDt / 0.028);
         kbCurPoint = new Point(
             kbCurPoint.X + (kbTargetPoint.X - kbCurPoint.X) * handFollow,
             kbCurPoint.Y + (kbTargetPoint.Y - kbCurPoint.Y) * handFollow);
 
+        // 鼠标左右键高亮与按压
         bool mLeft = (GetAsyncKeyState(0x01) & 0x8000) != 0;
         bool mRight = (GetAsyncKeyState(0x02) & 0x8000) != 0;
         bool mLeftEdge = mLeft && !prevKeyDown[0x01];
         bool mRightEdge = mRight && !prevKeyDown[0x02];
         prevKeyDown[0x01] = mLeft;
         prevKeyDown[0x02] = mRight;
-        if (mouseLeftBtn != null) mouseLeftBtn.Background = mLeft ? activeBg : normalBg;
-        if (mouseRightBtn != null) mouseRightBtn.Background = mRight ? activeBg : normalBg;
-        if (mLeft || mRight) mousePressDepth = Math.Min(1.0, mousePressDepth + safeDt * 20.0);
+        Brush mouseIdle = new SolidColorBrush(Color.FromRgb(235, 245, 255));
+        if (mouseLeftBtn != null) mouseLeftBtn.Background = mLeft ? activeBg : mouseIdle;
+        if (mouseRightBtn != null) mouseRightBtn.Background = mRight ? activeBg : mouseIdle;
+        if (mLeft || mRight) mousePressDepth = Math.Min(1.0, mousePressDepth + safeDt * 22.0);
         else mousePressDepth = Math.Max(0.0, mousePressDepth - safeDt * 12.0);
 
-        NativePoint pt;
-        if (GetCursorPos(out pt)) {
+        NativePoint cur;
+        if (GetCursorPos(out cur)) {
             if (hasLastCursor) {
-                double dx = pt.X - lastCursorPos.X;
-                double dy = pt.Y - lastCursorPos.Y;
-                mouseOffsetX = Math.Max(-6.5, Math.Min(6.5, mouseOffsetX * 0.90 - dx * 0.07));
-                mouseOffsetY = Math.Max(-8.0, Math.Min(8.0, mouseOffsetY * 0.90 + dy * 0.07));
+                double dx = cur.X - lastCursorPos.X;
+                double dy = cur.Y - lastCursorPos.Y;
+                mouseOffsetX = Math.Max(-8.0, Math.Min(8.0, mouseOffsetX * 0.90 - dx * 0.07));
+                mouseOffsetY = Math.Max(-6.5, Math.Min(6.5, mouseOffsetY * 0.90 + dy * 0.06));
                 if (mouseSlide != null) {
                     mouseSlide.X = mouseOffsetX;
                     mouseSlide.Y = mouseOffsetY;
                 }
             }
-            lastCursorPos = pt;
+            lastCursorPos = cur;
             hasLastCursor = true;
         }
 
         if (anyKeyEdge) {
-            syncHeadBounce = 0.72;
-            syncHeadTilt = (latestKeyCenter.X - 135) * 0.012;
+            syncHeadBounce = 0.78;
+            syncHeadTilt = (latestKeyCenter.X - 152) * 0.015;
         }
         if (!pressed && !ContextMenu.IsOpen && (mLeftEdge || mRightEdge)) {
-            syncHeadBounce = Math.Max(syncHeadBounce, 0.55);
+            syncHeadBounce = Math.Max(syncHeadBounce, 0.58);
             syncHeadTilt = -0.35;
         }
 
-        UpdateSimulatedHands(Math.Sin(syncAnimPhase * 2.6) * 1.2);
+        UpdateSimulatedHands(Math.Sin(syncAnimPhase * 2.6) * 1.1);
     }
 
-    // 启动参数 --desk-shot <path> 渲染一帧键鼠融合模组高清截图供视觉验收
     int CaptureDeskShot(Application app, string outputPath) {
         testingSettings = true;
         ShowActivated = false;
@@ -557,7 +616,6 @@ internal partial class Pet {
         return File.Exists(outputPath) ? 0 : 1;
     }
 
-    // 在开启键鼠同步模式时，使用屏幕全局鼠标坐标计算柔和视线方向
     bool TryGetGlobalLook(Actor actor, out double x, out double y) {
         x = y = 0;
         if (!inputSync || preview || pressed || ContextMenu.IsOpen) return false;
@@ -567,7 +625,7 @@ internal partial class Pet {
         if (source == null || source.CompositionTarget == null) return false;
         Point cursorDip = source.CompositionTarget.TransformFromDevice.Transform(new Point(pt.X, pt.Y));
         double centerX = Left + actor.Anchor.X;
-        double centerY = Top + actor.Anchor.Y - actor.Portrait.Height * 0.14;
+        double centerY = Top + actor.Anchor.Y - actor.Portrait.Height * 0.25;
         double dx = cursorDip.X - centerX;
         double dy = cursorDip.Y - centerY;
         x = Math.Tanh(dx / 420.0);

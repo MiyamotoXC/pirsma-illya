@@ -631,6 +631,11 @@ def publish(role):
                 (BASE/"语音台词.txt").write_text("\n".join(lines),"utf-8-sig")
                 gallery()
             write(index,active)
+        try:
+            import desk_rig
+            desk_rig.build_desk_module(role)
+        except Exception:
+            pass
         return version
     except Exception:
         # Only a freshly created unpublished package can reach this branch.
