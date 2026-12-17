@@ -40,18 +40,36 @@ BASIC_MOTION_LABELS = [
 
 
 def _default_motions(product=""):
-    """读取指定作品的默认动作模板：魔伊保留完整动作，其余作品仅含通用基础动作。"""
+    """读取指定作品的通用动作底座：魔伊保留完整动作，其余子产物直接调用 工作台/通用模板/basic_motions.json。"""
     base = lib.product_path(product) if product else lib.BASE
-    items = lib.read(lib.STUDIO / "motions.json")
     if base.name == "魔伊":
-        return items
-    return [m for m in items if m.get("id") in BASIC_MOTION_IDS]
+        return lib.read(lib.STUDIO / "motions.json")
+    if lib.BASIC_MOTIONS_FILE.is_file():
+        return lib.read(lib.BASIC_MOTIONS_FILE)
+    return [m for m in lib.read(lib.STUDIO / "motions.json") if m.get("id") in BASIC_MOTION_IDS]
+
+
+def merged_motions(product=""):
+    """合并通用动作模板底座与当前子产物的自定义/覆写动作。"""
+    items = list(_default_motions(product))
+    index = {str(m.get("id", "")): i for i, m in enumerate(items)}
+    target = motions_path(product)
+    if target.is_file():
+        for m in lib.read(target):
+            mid = str(m.get("id", ""))
+            if not mid:
+                continue
+            if mid in index:
+                items[index[mid]] = m
+            else:
+                index[mid] = len(items)
+                items.append(m)
+    return items
 
 
 def list_motions_zh(product=""):
-    """返回工坊界面所需的全部中文动作列表。"""
-    target = motions_path(product)
-    items = lib.read(target) if target.is_file() else _default_motions(product)
+    """返回工坊界面所需的全部中文动作列表（通用模板 + 子产物自定义动作）。"""
+    items = merged_motions(product)
     result = []
     for m in items:
         mid = str(m.get("id", ""))
@@ -368,9 +386,10 @@ def delete_motion(motion_id, product=""):
 
 
 def save_motion(motion, product=""):
-    """将自定义动作写入作品的 场景/motions.json（用户版最多 10 个自定义特殊动作）。"""
+    """将自定义动作增量写入子产物的 场景/motions.json（不重复复制通用基础模板）。"""
+    base = lib.product_path(product) if product else lib.BASE
     target = motions_path(product)
-    items = lib.read(target) if target.is_file() else _default_motions(product)
+    items = lib.read(target) if target.is_file() else ([] if base.name != "魔伊" else _default_motions(product))
     mid = str(motion.get("id", ""))
     replaced = False
     for i, existing in enumerate(items):
@@ -389,4 +408,4 @@ def save_motion(motion, product=""):
         items.append(motion)
     lib.write(target, items)
     custom_total = sum(1 for m in items if str(m.get("id", "")).startswith("custom_"))
-    return dict(path=str(target), motion=motion, total=len(items), custom_count=custom_total, custom_limit=MAX_SPECIAL_MOTIONS)
+    return dict(path=str(target), motion=motion, total=len(merged_motions(product)), custom_count=custom_total, custom_limit=MAX_SPECIAL_MOTIONS)

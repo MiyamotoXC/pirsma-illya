@@ -410,8 +410,7 @@ def handle(req):
 
     if action == "preview_motion":
         mid = str(req.get("motionId", "")).strip()
-        target = motion_designer.motions_path()
-        items = lib.read(target) if target.is_file() else lib.read(lib.STUDIO / "motions.json")
+        items = motion_designer.merged_motions()
         motion_editor.preview_motion(role, mid, items)
         return dict(ok=True)
 

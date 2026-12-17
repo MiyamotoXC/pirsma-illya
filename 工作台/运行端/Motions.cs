@@ -90,12 +90,15 @@ internal partial class Pet {
     void LoadMotions(){
         picture.RenderTransform=CreatePoseTransform();
         picture.RenderTransformOrigin=new Point(.5,.65);
-        var path=Path.Combine(studio,"motions.json");
+        // 魔伊使用完整专属动作表；其余子产物直接调用 工作台/通用模板/basic_motions.json 作为底座
+        var sharedBasic=Path.Combine(project,"工作台","通用模板","basic_motions.json");
+        var path=(productName!="魔伊" && File.Exists(sharedBasic))?sharedBasic:Path.Combine(studio,"motions.json");
         if(!File.Exists(path))return;
         var serializer=new JavaScriptSerializer();
         motionFile=path;
         var defaults=serializer.Deserialize<PetMotion[]>(File.ReadAllText(path));
-        foreach(var motion in defaults)motions.Add(motion.id,motion);
+        foreach(var motion in defaults)motions[motion.id]=motion;
+        // 叠加合并子产物自己的自定义特殊动作（增量覆盖，不重复复制通用模板）
         var custom=Path.Combine(home,"场景",curveDraft==null?"motions.json":".preview-"+curveDraft+".json");
         if(File.Exists(custom)){
             try{
@@ -115,11 +118,8 @@ internal partial class Pet {
                         }
                     }
                 }
-                if(seen.Count>0){
-                    motions.Clear();
-                    foreach(var motion in overrides)motions[motion.id]=motion;
-                    motionFile=custom;
-                }
+                foreach(var motion in overrides)motions[motion.id]=motion;
+                if(curveDraft!=null)motionFile=custom;
             }catch(Exception ex){System.Diagnostics.Trace.WriteLine(ex);}
         }
         foreach(string id in new[]{"laundry","snack","sleep","read"}){

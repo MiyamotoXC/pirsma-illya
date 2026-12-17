@@ -46,9 +46,15 @@ internal partial class Pet : Window
             bubbleRadius=12,bubbleBorderWidth=1.0,bubbleOpacity=0.96,bubbleFontSize=13,bubbleShadow=true
         };
         string file=Path.Combine(home,"场景","theme.json");
-        if(!File.Exists(file))return;
+        string sharedThemes=Path.Combine(project,"工作台","通用模板","themes.json");
+        ProductTheme t=null;
         try{
-            var t=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<ProductTheme>(File.ReadAllText(file));
+            var js=new System.Web.Script.Serialization.JavaScriptSerializer();
+            if(File.Exists(file))t=js.Deserialize<ProductTheme>(File.ReadAllText(file));
+            else if(File.Exists(sharedThemes)){
+                var arr=js.Deserialize<ProductTheme[]>(File.ReadAllText(sharedThemes));
+                if(arr!=null && arr.Length>0)t=arr[0];
+            }
             if(t!=null){
                 if(!String.IsNullOrEmpty(t.accent))theme.accent=t.accent;
                 if(!String.IsNullOrEmpty(t.accent2))theme.accent2=t.accent2;

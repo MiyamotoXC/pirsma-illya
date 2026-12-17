@@ -612,6 +612,7 @@
 
     <!-- 底部状态栏 -->
     <DockPanel Grid.Row="2" Margin="26,0,22,4">
+     <Button x:Name="cancelActionBtn" DockPanel.Dock="Right" Style="{StaticResource GhostDangerBtn}" Content="取消操作" Padding="10,3" Margin="10,0,0,0" Visibility="Collapsed" VerticalAlignment="Center"/>
      <ProgressBar x:Name="busyBar" DockPanel.Dock="Right" Width="136" Height="5" IsIndeterminate="True" Visibility="Collapsed" Foreground="#C83A77" Background="#EFE7F1" BorderThickness="0" VerticalAlignment="Center"/>
      <TextBlock x:Name="statusText" FontSize="12" Foreground="#88738E" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
     </DockPanel>

@@ -17,6 +17,15 @@ from pose_mixer import PoseMixer
 
 motion_file=Path(sys.argv[2]) if len(sys.argv)>2 and sys.argv[2] else Path(__file__).with_name("motions.json")
 MOTIONS = {entry["id"]: entry for entry in json.loads(motion_file.read_text("utf-8-sig"))}
+# 叠加当前子产物的自定义特殊动作（通用底座由 motion_file 提供）
+product_motions = Path.cwd() / "场景" / "motions.json"
+if product_motions.is_file() and product_motions.resolve() != motion_file.resolve():
+    try:
+        for entry in json.loads(product_motions.read_text("utf-8-sig")):
+            if isinstance(entry, dict) and entry.get("id"):
+                MOTIONS[entry["id"]] = entry
+    except Exception:
+        pass
 spells = Path.cwd() / "场景" / "spell_motions.json"
 if spells.is_file():
     MOTIONS.update({entry["id"]:entry for entry in json.loads(spells.read_text("utf8")) if entry["id"].startswith("magic_")})

@@ -18,6 +18,9 @@ WORKBENCH = STUDIO.parent
 PROJECT = WORKBENCH.parent
 PRODUCTS = PROJECT / "产品"
 MODELS = WORKBENCH / "模型"
+TEMPLATES = WORKBENCH / "通用模板"
+BASIC_MOTIONS_FILE = TEMPLATES / "basic_motions.json"
+THEMES_FILE = TEMPLATES / "themes.json"
 PYTHON = PROJECT / ".runtime/Scripts/python.exe"
 
 
@@ -70,16 +73,13 @@ def write(path, data):
         tmp.unlink(missing_ok=True)
 
 
-THEMES = [
+THEMES = read(THEMES_FILE) if THEMES_FILE.is_file() else [
     dict(id="starlight", label="星光樱粉", accent="#C83A77", accent2="#9752B2", grad1="#FFE5EF", grad2="#F6ECFA", grad3="#E9E5FF", bubbleBg="#FFF8FB", bubbleBorder="#DEABC2", text="#5E354E", bubbleRadius=14, bubbleBorderWidth=1.2, bubbleOpacity=0.96, bubbleFontSize=13, bubbleShadow=True),
-    dict(id="silver", label="月白银霜", accent="#566988", accent2="#7C8EA8", grad1="#F1F4FA", grad2="#F7F8FC", grad3="#EAEFF7", bubbleBg="#FAFBFD", bubbleBorder="#C5D0E0", text="#2E3C50", bubbleRadius=12, bubbleBorderWidth=1.0, bubbleOpacity=0.95, bubbleFontSize=13, bubbleShadow=True),
-    dict(id="azure", label="苍穹蔚蓝", accent="#2B78C5", accent2="#4D66D0", grad1="#E1F1FF", grad2="#EEF5FF", grad3="#E4EAFF", bubbleBg="#F5FAFF", bubbleBorder="#A8CBEB", text="#224468", bubbleRadius=14, bubbleBorderWidth=1.2, bubbleOpacity=0.95, bubbleFontSize=13, bubbleShadow=True),
-    dict(id="violet", label="夜空紫罗兰", accent="#7645BA", accent2="#A04CA8", grad1="#EFE4FF", grad2="#F5EEFF", grad3="#E6E7FF", bubbleBg="#FAF7FF", bubbleBorder="#CBB7E8", text="#3E2763", bubbleRadius=14, bubbleBorderWidth=1.2, bubbleOpacity=0.95, bubbleFontSize=13, bubbleShadow=True),
-    dict(id="forest", label="森绿翡翠", accent="#258963", accent2="#34948C", grad1="#E2F7EE", grad2="#EFFBF6", grad3="#E4F4F2", bubbleBg="#F4FCF8", bubbleBorder="#A7D8C4", text="#1E4D3B", bubbleRadius=14, bubbleBorderWidth=1.2, bubbleOpacity=0.95, bubbleFontSize=13, bubbleShadow=True),
-    dict(id="amber", label="绯红琥珀", accent="#C8552E", accent2="#D98324", grad1="#FFF0E2", grad2="#FFF6EE", grad3="#FDE9E2", bubbleBg="#FFF9F5", bubbleBorder="#E7BFB0", text="#5E3022", bubbleRadius=14, bubbleBorderWidth=1.2, bubbleOpacity=0.96, bubbleFontSize=13, bubbleShadow=True),
 ]
 
 BASIC_MOTION_IDS_DEFAULT = {
+    m["id"] for m in (read(BASIC_MOTIONS_FILE) if BASIC_MOTIONS_FILE.is_file() else [])
+} or {
     "walk", "wave", "sit", "sideLay",
     "hop", "bow", "nod", "shake", "stretch", "sleep", "cheer",
     "clap", "tiltHead", "shy", "typing", "yawn", "spin",
@@ -169,10 +169,8 @@ def create_product(name):
         write(stage / "角色包/active.json", {})
         (stage / "制作草稿").mkdir()
         (stage / "场景").mkdir()
-        # 新建自定义作品默认仅带 12 个通用基础动作（含默认站立），不混入魔伊专属特殊动作
-        base_motions = [m for m in read(STUDIO / "motions.json") if m.get("id") in BASIC_MOTION_IDS_DEFAULT]
-        write(stage / "场景/motions.json", base_motions)
-        write(stage / "场景/theme.json", THEMES[0])
+        # 子产物仅保存专属自定义动作增量，通用基础动作运行时直接调用 工作台/通用模板/basic_motions.json
+        write(stage / "场景/motions.json", [])
         shutil.copyfile(WORKBENCH / "运行端/桌宠.exe", stage / "桌宠.exe")
         if path.exists():
             raise ValueError("产品名称已存在")

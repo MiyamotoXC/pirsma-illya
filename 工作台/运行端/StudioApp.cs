@@ -52,6 +52,8 @@ internal sealed class StudioApp {
     string currentRole = "";
     bool busy;
     bool syncingUi;
+    volatile int activeBridgePid;
+    volatile bool actionCanceled;
 
     readonly List<Dictionary<string, object>> imageItems = new List<Dictionary<string, object>>();
     readonly List<Dictionary<string, object>> lineItems = new List<Dictionary<string, object>>();
@@ -101,6 +103,8 @@ internal sealed class StudioApp {
         Part<UIElement>("brandArea").MouseLeftButtonDown += (s, e) => { if (e.ButtonState == MouseButtonState.Pressed) win.DragMove(); };
         Part<Button>("minBtn").Click += (s, e) => { win.WindowState = WindowState.Minimized; };
         Part<Button>("closeBtn").Click += (s, e) => { win.Close(); };
+        Part<Button>("cancelActionBtn").Click += (s, e) => CancelActiveAction();
+        win.Closing += (s, e) => { if (activeBridgePid > 0) KillProcessTree(activeBridgePid); };
 
         // 场景与评分下拉选项
         var sceneBox = Part<ComboBox>("sceneBox");
@@ -1531,13 +1535,42 @@ internal sealed class StudioApp {
     void SetStatus(string text) { Part<TextBlock>("statusText").Text = text ?? ""; }
     void Info(string msg) { MessageBox.Show(win, msg, "万理一空的魔术工坊", MessageBoxButton.OK, MessageBoxImage.Information); }
 
+    static void KillProcessTree(int pid) {
+        if (pid <= 0) return;
+        try {
+            var psi = new ProcessStartInfo("taskkill.exe", "/PID " + pid + " /T /F") {
+                UseShellExecute = false, CreateNoWindow = true,
+            };
+            using (var killer = Process.Start(psi)) {
+                if (killer != null) killer.WaitForExit(3000);
+            }
+        } catch (Exception) { }
+    }
+
+    void CancelActiveAction() {
+        if (!busy) return;
+        actionCanceled = true;
+        int pid = activeBridgePid;
+        Part<Button>("cancelActionBtn").IsEnabled = false;
+        SetStatus("正在取消当前操作...");
+        if (pid > 0) Task.Run(() => KillProcessTree(pid));
+    }
+
     async void RunAction(string tip, Dictionary<string, object> payload, Action<Dictionary<string, object>> onDone) {
         if (busy) return;
         busy = true;
+        actionCanceled = false;
         SetStatus(tip);
         Part<ProgressBar>("busyBar").Visibility = Visibility.Visible;
+        var cancelBtn = Part<Button>("cancelActionBtn");
+        cancelBtn.IsEnabled = true;
+        cancelBtn.Visibility = Visibility.Visible;
         try {
             string reply = await Task.Run(() => CallBridge(payload));
+            if (actionCanceled) {
+                SetStatus("已取消当前操作");
+                return;
+            }
             var parsed = json.Deserialize<Dictionary<string, object>>(reply);
             if (!Convert.ToBoolean(parsed["ok"])) {
                 string err = Str(parsed, "error");
@@ -1547,11 +1580,18 @@ internal sealed class StudioApp {
             }
             if (onDone != null) onDone(parsed["data"] as Dictionary<string, object>);
         } catch (Exception ex) {
-            SetStatus("执行异常：" + ex.Message);
-            MessageBox.Show(win, ex.Message, "万理一空的魔术工坊", MessageBoxButton.OK, MessageBoxImage.Error);
+            if (actionCanceled) {
+                SetStatus("已取消当前操作");
+            } else {
+                SetStatus("执行异常：" + ex.Message);
+                MessageBox.Show(win, ex.Message, "万理一空的魔术工坊", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         } finally {
             busy = false;
+            actionCanceled = false;
             Part<ProgressBar>("busyBar").Visibility = Visibility.Collapsed;
+            cancelBtn.Visibility = Visibility.Collapsed;
+            cancelBtn.IsEnabled = true;
         }
     }
 
@@ -1571,15 +1611,22 @@ internal sealed class StudioApp {
         if (!IsUserEdition) psi.EnvironmentVariables["PET_DEV_MODE"] = "1";
 
         using (var proc = Process.Start(psi)) {
-            byte[] bytes = Encoding.UTF8.GetBytes(json.Serialize(payload));
-            proc.StandardInput.BaseStream.Write(bytes, 0, bytes.Length);
-            proc.StandardInput.Close();
-            string stdout = proc.StandardOutput.ReadToEnd().Trim();
-            string stderr = proc.StandardError.ReadToEnd().Trim();
-            proc.WaitForExit();
-            if (string.IsNullOrEmpty(stdout))
-                throw new InvalidOperationException(string.IsNullOrEmpty(stderr) ? "后台服务无响应" : stderr);
-            return stdout;
+            activeBridgePid = proc.Id;
+            try {
+                byte[] bytes = Encoding.UTF8.GetBytes(json.Serialize(payload));
+                proc.StandardInput.BaseStream.Write(bytes, 0, bytes.Length);
+                proc.StandardInput.Close();
+                var errTask = proc.StandardError.ReadToEndAsync();
+                string stdout = proc.StandardOutput.ReadToEnd().Trim();
+                string stderr = errTask.Result.Trim();
+                proc.WaitForExit();
+                if (actionCanceled) return "";
+                if (string.IsNullOrEmpty(stdout))
+                    throw new InvalidOperationException(string.IsNullOrEmpty(stderr) ? "后台服务无响应" : stderr);
+                return stdout;
+            } finally {
+                activeBridgePid = 0;
+            }
         }
     }
 
