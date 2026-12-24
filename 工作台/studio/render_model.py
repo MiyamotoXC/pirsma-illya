@@ -12,8 +12,50 @@ from pathlib import Path
 import pygame
 from OpenGL.GL import glReadPixels,GL_BGRA,GL_UNSIGNED_BYTE,glViewport
 import numpy as np
+from PIL import Image
 import live2d.v3 as cubism
 from pose_mixer import PoseMixer
+
+_DESK_MESH_CACHE = {}
+
+
+def _get_desk_mesh(size, grid=24):
+    mesh = _DESK_MESH_CACHE.get(size)
+    if mesh is not None:
+        return mesh
+    scale = size / 896.0
+    cx = 448.0 * scale
+    y_piv = 322.0 * scale
+    inv_w = 1.0 / max(1e-3, 20.0 * scale)
+    dy_h = 14.0 * scale
+    dx_h = 1.5 * scale
+
+    def inv_pt(dx, dy):
+        sx, sy = float(dx), float(dy)
+        for _ in range(6):
+            wh = 0.5 * (1.0 - math.tanh((sy - y_piv) * inv_w))
+            fy = sy + dy_h * wh + (1.0 - wh) * (-0.17 * max(0.0, sy - y_piv))
+            sy += (dy - fy)
+            px = 0.94 - 0.08 * min(1.0, max(0.0, sy / size))
+            tw = 1.0 + 0.02 * (1.0 - wh)
+            fx = cx + (sx - cx) * px * tw + dx_h * wh
+            sx += (dx - fx)
+        return (sx, sy)
+
+    xs = [int(round(i * size / grid)) for i in range(grid + 1)]
+    ys = [int(round(j * size / grid)) for j in range(grid + 1)]
+    mesh = []
+    for j in range(grid):
+        for i in range(grid):
+            x0, x1 = xs[i], xs[i + 1]
+            y0, y1 = ys[j], ys[j + 1]
+            p00 = inv_pt(x0, y0)
+            p01 = inv_pt(x0, y1)
+            p11 = inv_pt(x1, y1)
+            p10 = inv_pt(x1, y0)
+            mesh.append(((x0, y0, x1, y1), (*p00, *p01, *p11, *p10)))
+    _DESK_MESH_CACHE[size] = mesh
+    return mesh
 
 motion_file=Path(sys.argv[2]) if len(sys.argv)>2 and sys.argv[2] else Path(__file__).with_name("motions.json")
 MOTIONS = {entry["id"]: entry for entry in json.loads(motion_file.read_text("utf-8-sig"))}
@@ -61,8 +103,15 @@ def main(path):
     pygame.display.gl_set_attribute(pygame.GL_ALPHA_SIZE,8)
     pygame.display.set_mode((896,896),pygame.OPENGL|pygame.DOUBLEBUF|pygame.HIDDEN)
     cubism.init();cubism.glInit()
-    model=cubism.LAppModel();model.LoadModelJson(str(Path(path).resolve()));model.Resize(size,size)
-    motion_groups=json.loads(Path(path).read_text("utf-8-sig"))["FileReferences"].get("Motions",{})
+    resolved_model_path = Path(path).resolve()
+    model=cubism.LAppModel();model.LoadModelJson(str(resolved_model_path));model.Resize(size,size)
+    desk_json_path = resolved_model_path.with_name("pet.desk.model3.json")
+    desk_model = None
+    if desk_json_path.is_file():
+        desk_model = cubism.LAppModel()
+        desk_model.LoadModelJson(str(desk_json_path))
+        desk_model.Resize(size, size)
+    motion_groups=json.loads(resolved_model_path.read_text("utf-8-sig"))["FileReferences"].get("Motions",{})
     parameters={model.GetParameter(i).id for i in range(model.GetParameterCount())}
     part_ids=list(model.GetPartIds()) if hasattr(model,"GetPartIds") else []
     arm_part_indices=[i for i,pid in enumerate(part_ids) if pid in ("arm","armRight")]
@@ -81,6 +130,8 @@ def main(path):
         if requested!=size:
             size=requested
             model.Resize(size,size)
+            if desk_model is not None:
+                desk_model.Resize(size,size)
         progress=float(progress)
         group=native.get(action)
         changed=sequence!=previous_sequence
@@ -90,6 +141,8 @@ def main(path):
             model.StopAllMotions()
         previous_sequence=sequence
         pygame.event.pump();model.Update()
+        if desk_model is not None:
+            desk_model.Update()
         t=time.monotonic()-start
         if touch and motion_groups:
             group=next((g for g in motion_groups if "tap" in g.lower()),None)
@@ -99,6 +152,7 @@ def main(path):
         if group:
             values={"ParamMouthOpenY":mouth} if mouth>0 else {}
             mixer.reset()
+            desk_mode = False
         else:
             values={"ParamAngleX":x*18,"ParamAngleY":y*12,"ParamAngleZ":0,"ParamEyeBallX":x,"ParamEyeBallY":y,
                     "ParamEyeLOpen":blink,"ParamEyeROpen":blink,"ParamBreath":.5+.5*math.sin(t*2),
@@ -130,30 +184,54 @@ def main(path):
                 values["ParamHairSide"]=max(-1,min(1,hair+.38*values["ParamHairSide"]))
                 values["ParamPetCape"]=max(-1,min(1,hem+.24*lift+.36*values["ParamPetCape"]))
                 values["ParamPetSkirt"]=max(-1,min(1,.7*hem+.3*lift))
-            # 键鼠同步融合模式：隐藏原站姿双臂（避免四只手割裂），并叠加头部节奏反馈
+            # 键鼠同步融合模式：切换净空副模型或隐藏原站姿双臂，并注入俯身前倾低头基准姿态与节奏反馈
             desk_mode = len(fields) >= 17 and fields[16] == "1"
-            if hasattr(model, "SetPartOpacity"):
-                arm_op = 0.0 if desk_mode else 1.0
-                for idx in arm_part_indices:
-                    model.SetPartOpacity(idx, arm_op)
-            if len(fields)>=16 and action=="idle":
-                s_left,s_right,s_nod,s_tilt=map(float,fields[12:16])
-                if not desk_mode:
-                    if s_left>0.01:
-                        values["ParamPetWave"]=max(values.get("ParamPetWave",0.0),min(1.0,s_left*0.72))
-                    if s_right>0.01:
-                        values["ParamPetArmRight"]=max(values.get("ParamPetArmRight",0.0),min(1.0,s_right*0.72))
-                if s_nod>0.01:
-                    values["ParamAngleY"]=max(-30.0,min(30.0,values.get("ParamAngleY",0.0)-s_nod*7.5))
-                if abs(s_tilt)>0.01:
-                    values["ParamAngleZ"]=max(-25.0,min(25.0,values.get("ParamAngleZ",0.0)+s_tilt*6.5))
-                    values["ParamBodyAngleZ"]=max(-15.0,min(15.0,values.get("ParamBodyAngleZ",0.0)+s_tilt*3.5))
+            s_left = s_right = s_nod = s_tilt = 0.0
+            if len(fields) >= 16:
+                s_left, s_right, s_nod, s_tilt = map(float, fields[12:16])
+            if desk_mode:
+                values["ParamPetWave"] = 0.0
+                values["ParamPetArmRight"] = 0.0
+                values["ParamPetNod"] = 0.95
+                values["ParamPetBow"] = 0.22
+                values["ParamAngleX"] = max(-28.0, min(28.0, 13.0 + x * 9.0))
+                values["ParamAngleY"] = max(-30.0, min(18.0, -18.0 + y * 7.0 - s_nod * 6.5))
+                values["ParamAngleZ"] = max(-22.0, min(22.0, values.get("ParamAngleZ", 0.0) + s_tilt * 5.5))
+                values["ParamBodyAngleZ"] = max(-15.0, min(15.0, 5.0 + s_tilt * 3.0))
+                values["ParamEyeBallX"] = max(-1.0, min(1.0, x * 0.75))
+                values["ParamEyeBallY"] = max(-1.0, min(1.0, 0.28 + y * 0.45))
+            else:
+                if hasattr(model, "SetPartOpacity"):
+                    for idx in arm_part_indices:
+                        model.SetPartOpacity(idx, 1.0)
+                if len(fields) >= 16 and action == "idle":
+                    if s_left > 0.01:
+                        values["ParamPetWave"] = max(values.get("ParamPetWave", 0.0), min(1.0, s_left * 0.72))
+                    if s_right > 0.01:
+                        values["ParamPetArmRight"] = max(values.get("ParamPetArmRight", 0.0), min(1.0, s_right * 0.72))
+                    if s_nod > 0.01:
+                        values["ParamAngleY"] = max(-30.0, min(30.0, values.get("ParamAngleY", 0.0) - s_nod * 7.5))
+                    if abs(s_tilt) > 0.01:
+                        values["ParamAngleZ"] = max(-25.0, min(25.0, values.get("ParamAngleZ", 0.0) + s_tilt * 6.5))
+                        values["ParamBodyAngleZ"] = max(-15.0, min(15.0, values.get("ParamBodyAngleZ", 0.0) + s_tilt * 3.5))
+        active_model = desk_model if (desk_mode and desk_model is not None) else model
+        if desk_mode and desk_model is None and hasattr(active_model, "SetPartOpacity"):
+            for idx in arm_part_indices:
+                active_model.SetPartOpacity(idx, 0.0)
         for key,value in values.items():
-            if key in parameters:model.SetParameterValue(key,value)
-        glViewport(0,0,size,size);cubism.clearBuffer();model.Draw()
+            if key in parameters:active_model.SetParameterValue(key,value)
+        glViewport(0,0,size,size);cubism.clearBuffer();active_model.Draw()
         frame=glReadPixels(0,0,size,size,GL_BGRA,GL_UNSIGNED_BYTE)
         rows=np.frombuffer(frame,np.uint8).reshape(size,size*4)
-        frames.write(np.ascontiguousarray(rows[::-1]))
+        upright=np.ascontiguousarray(rows[::-1])
+        if desk_mode and desk_model is not None:
+            im = Image.frombuffer("RGBA", (size, size), upright, "raw", "RGBA", 0, 1)
+            warped = im.transform((size, size), Image.Transform.MESH, _get_desk_mesh(size), Image.Resampling.BICUBIC)
+            frames.write(warped.tobytes())
+        else:
+            frames.write(upright)
+    if desk_model is not None:
+        del desk_model
     del model
     cubism.glRelease();cubism.dispose();pygame.display.quit()
 if __name__=="__main__":main(sys.argv[1])

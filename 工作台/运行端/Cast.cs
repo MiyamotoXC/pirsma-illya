@@ -114,6 +114,7 @@ internal partial class Pet {
         stage.Children.Insert(0,picture);
         string saved;
         SetParty(testParty??(prefs.TryGetValue("party",out saved)&&pictures.ContainsKey(saved)?saved:cast.Keys.First()));
+        if(actors.Count>1 && inputSync)inputSync=false;
     }
     void AddRoleMenu(ContextMenu menu){
         var root=new MenuItem{Header="切换角色"};menu.Items.Add(root);
@@ -137,7 +138,14 @@ internal partial class Pet {
     }
     void SelectParty(string value){
         if(changingCast || leaving)return;
-        if(value!=party){SetParty(value);Save();}
+        if(value!=party){
+            bool wasInputSync=inputSync;
+            bool toTeam=value!=null && value.IndexOf('+')>=0;
+            if(toTeam && wasInputSync)SetInputSync(false);
+            SetParty(value);
+            if(toTeam && wasInputSync)NotifyInputSyncSingleOnly("组队模式不支持键鼠同步，已自动关闭键鼠同步。");
+            Save();
+        }
         else choices[value].IsChecked=true;
     }
     bool changingCast;
@@ -209,7 +217,8 @@ internal partial class Pet {
         UpdatePartyCard();
     }
     void LayoutCast(){
-        double height=(actors.Count==1?174:156)*zoom;
+        double syncMul=(inputSync && actors.Count==1)?1.52:1.0;
+        double height=(actors.Count==1?174:156)*zoom*syncMul;
         double maxAspect=actors.Sum(a=>a.Aspect);
         Rect area=SystemParameters.WorkArea;
         height=Math.Max(36,Math.Min(height,Math.Min(area.Height-102,(area.Width-8-actors.Count*8)/maxAspect)));

@@ -8,5 +8,10 @@
   "grad3": "#E9E5FF",
   "bubbleBg": "#FFF8FB",
   "bubbleBorder": "#DEABC2",
-  "text": "#5E354E"
+  "text": "#5E354E",
+  "bubbleRadius": 14,
+  "bubbleBorderWidth": 1.2,
+  "bubbleOpacity": 0.96,
+  "bubbleFontSize": 13,
+  "bubbleShadow": true
 }

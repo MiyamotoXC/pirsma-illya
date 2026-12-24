@@ -531,7 +531,7 @@ internal partial class Pet {
         double facing=actor.Face==0?1:actor.Face;
         double angle=motion==null?0:facing*motion.Sample("tilt",phase,0);
         double y=motion==null || rig?0:motion.Sample("y",phase,0);
-        if(inputSync && motion==null){
+        if(inputSync && motion==null && actor.Model==null){
             angle+=syncHeadTilt*2.8;
             y+=syncHeadBounce*3.2;
         }
